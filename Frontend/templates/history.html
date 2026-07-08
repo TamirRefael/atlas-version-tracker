@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}היסטוריה | Atlas{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><h1>היסטוריה</h1><p>תיעוד מלא של בדיקות ושינויי גרסאות</p></div>
+  <div class="heading-actions">
+    <button id="export-history-excel" class="button secondary">⇩ ייצוא Excel</button>
+    <button id="export-history-pdf" class="button secondary">⇩ ייצוא PDF</button>
+  </div>
+</div>
+<section class="panel filter-panel compact">
+  <div class="filter-grid history-filters">
+    <label class="field"><span>חיפוש</span><input id="history-search" type="search" placeholder="מערכת, תהליך או גרסה"></label>
+    <label class="field"><span>סטטוס</span><select id="history-status"><option value="">כל הסטטוסים</option><option value="success">הצלחה</option><option value="sa">SA</option><option value="failed">נכשל</option></select></label>
+    <label class="field"><span>שינוי</span><select id="history-change"><option value="">הכל</option><option value="true">השתנה</option><option value="false">ללא שינוי</option></select></label>
+  </div>
+</section>
+<section class="panel table-panel">
+  <div class="table-wrap">
+    <table id="history-table">
+      <thead><tr>
+        <th data-sort="checked_at">תאריך</th>
+        <th data-sort="process_name">תהליך</th>
+        <th data-sort="system_name">מערכת</th>
+        <th data-sort="pod_name">Pod Name</th>
+        <th data-sort="previous_version">גרסה קודמת</th>
+        <th data-sort="new_version">גרסה חדשה</th>
+        <th data-sort="is_changed">שינוי</th>
+        <th data-sort="status">סטטוס</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <div class="pagination" data-table="history-table"></div>
+</section>
+{% endblock %}

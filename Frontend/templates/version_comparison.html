@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}השוואת גרסאות | Atlas{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><h1>השוואת גרסאות</h1><p>השוואת הגרסה הנוכחית מול תאריך עבר נבחר</p></div>
+  <div class="heading-actions">
+    <button id="import-comparison-excel" class="button secondary">⇧ השוואה ע״י ייבוא Excel</button>
+    <input id="comparison-excel-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+    <button id="export-comparison-excel" class="button secondary">⇩ ייצוא Excel</button>
+    <button id="export-comparison-pdf" class="button secondary">⇩ ייצוא PDF</button>
+  </div>
+</div>
+
+<section class="panel filter-panel">
+  <div class="filter-grid comparison-controls">
+    <label class="field"><span>מצב בחירה</span><select id="comparison-mode"><option value="systems">מערכות</option><option value="processes">תהליכים</option></select></label>
+    <label class="field"><span>תאריך עבר</span><input id="comparison-date" type="date"></label>
+    <label class="field comparison-search-field"><span>חיפוש</span><input id="comparison-search" type="search" placeholder="מערכת, Pod או תהליך"></label>
+    <button id="run-comparison" class="button primary large">בצע השוואה</button>
+  </div>
+  <div class="selection-row">
+    <span id="comparison-selection-summary">לא נבחרו מערכות או תהליכים</span>
+    <button id="comparison-select-all" class="link-button">בחר הכל</button>
+    <span class="divider">|</span>
+    <button id="comparison-clear-selection" class="link-button">נקה בחירה</button>
+  </div>
+</section>
+
+<section id="comparison-systems-panel" class="panel table-panel comparison-selection-panel">
+  <div class="panel-toolbar">
+    <div class="availability"><span class="availability-dot"></span><span id="comparison-systems-count">טוען מערכות…</span></div>
+  </div>
+  <div class="table-wrap">
+    <table id="comparison-systems-table">
+      <thead><tr>
+        <th>בחר</th>
+        <th data-sort="system_name">מערכת</th>
+        <th data-sort="subsystem_name">Namespace / Subsystem</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <div class="pagination" data-table="comparison-systems-table"></div>
+</section>
+
+<section id="comparison-processes-panel" class="panel table-panel comparison-selection-panel" hidden>
+  <div class="panel-toolbar">
+    <div class="availability"><span class="availability-dot"></span><span id="comparison-processes-count">טוען תהליכים…</span></div>
+  </div>
+  <div class="table-wrap">
+    <table id="comparison-processes-table">
+      <thead><tr>
+        <th><input id="comparison-select-visible-processes" class="atlas-checkbox" type="checkbox" aria-label="בחר את כל התהליכים המוצגים"></th>
+        <th data-sort="process_name">שם תהליך</th>
+        <th>מערכות מקושרות</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <div class="pagination" data-table="comparison-processes-table"></div>
+</section>
+
+<section class="panel table-panel comparison-results-panel">
+  <div class="panel-toolbar">
+    <strong>תוצאות השוואה</strong>
+    <span id="comparison-result-count">אין תוצאות</span>
+  </div>
+  <div class="table-wrap">
+    <div id="comparison-fallback-notice" class="inline-alert warning" hidden></div>
+    <table id="comparison-results-table">
+      <thead><tr>
+        <th data-sort="system_name">מערכת</th>
+        <th data-sort="subsystem_name">Namespace / Subsystem</th>
+        <th data-sort="pod_name">Pod Name</th>
+        <th data-sort="current_version">גרסה נוכחית</th>
+        <th class="comparison-datetime-column" data-sort="current_checked_at">זמן בדיקה נוכחי</th>
+        <th data-sort="historical_version">גרסה היסטורית</th>
+        <th class="comparison-datetime-column" data-sort="historical_checked_at">זמן בדיקה היסטורי</th>
+        <th class="comparison-date-column" data-sort="selected_date">תאריך נבחר</th>
+        <th data-sort="change">שינוי</th>
+        <th class="comparison-details-column">פרטים</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <div class="pagination" data-table="comparison-results-table"></div>
+</section>
+{% endblock %}

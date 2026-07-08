@@ -1,0 +1,304 @@
+from __future__ import annotations
+
+from functools import wraps
+
+from flask import current_app, jsonify, session
+from sqlalchemy import select
+
+from Backend.models import Process, ProcessSystem, System
+from Backend.repositories import ProcessRepository
+from Backend.services.pod_result_service import PodResultService
+
+
+
+SYSTEM_FIELDS = {
+    "system_name", "subsystem_name", "connection_type", "host", "port", "url", "local_path",
+    "namespace", "username", "password", "token", "command", "parser_type", "ssl_verify",
+    "script_path", "description", "manual_version", "is_active",
+}
+CONNECTION_TYPES = {
+    "SSH_COMMAND", "URL_VERSION", "LOCAL_FOLDER_VERSION", "OPENSHIFT_PODS",
+    "MANUAL_VERSION",
+}
+
+
+def admin_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get("admin"):
+            return jsonify({"error": "נדרשת כניסת מנהל"}), 401
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def clean_system_data(data: dict, apply_defaults: bool = False) -> dict:
+    cleaned = {key: data[key] for key in SYSTEM_FIELDS if key in data}
+    if apply_defaults:
+        cleaned.setdefault("is_active", True)
+        cleaned.setdefault("ssl_verify", True)
+        cleaned.setdefault("port", 22)
+    for field in ("is_active", "ssl_verify"):
+        if field in cleaned:
+            cleaned[field] = parse_bool(cleaned[field])
+    if "port" in cleaned:
+        cleaned["port"] = int(cleaned["port"] or 22)
+    for key in SYSTEM_FIELDS - {"is_active", "ssl_verify", "port"}:
+        if key in cleaned:
+            value = str(cleaned[key]).strip()
+            cleaned[key] = (
+                value
+                if key in {"system_name", "subsystem_name", "connection_type"}
+                else value or None
+            )
+    return cleaned
+
+
+def parse_bool(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def validate_system(data: dict, existing: System | None = None) -> str | None:
+    def value(field: str):
+        incoming = data.get(field)
+        if incoming is not None and str(incoming).strip():
+            return incoming
+        return getattr(existing, field, None) if existing is not None else incoming
+
+    if not str(value("system_name") or "").strip():
+        return "יש להזין שם מערכת"
+    if not str(value("subsystem_name") or "").strip():
+        return "יש להזין שם תת מערכת / שרת"
+    connection_type = str(value("connection_type") or "")
+    if connection_type not in CONNECTION_TYPES:
+        return "סוג ההתחברות אינו חוקי"
+    try:
+        port = int(data.get("port") or 22)
+    except (TypeError, ValueError):
+        return "הפורט חייב להיות מספר"
+    if not 1 <= port <= 65535:
+        return "הפורט חייב להיות בין 1 ל־65535"
+    if connection_type == "SSH_COMMAND" and not all(
+        value(field) for field in ("host", "username", "password", "command")
+    ):
+        return "עבור חיבור SSH חובה להזין כתובת שרת, משתמש, סיסמה ופקודה."
+    if connection_type == "URL_VERSION" and not value("url"):
+        return "עבור חיבור URL חובה להזין כתובת URL."
+    if connection_type == "LOCAL_FOLDER_VERSION" and not value("local_path"):
+        return "עבור בדיקת תיקייה מקומית חובה להזין נתיב תיקייה."
+    if connection_type == "OPENSHIFT_PODS" and not all(
+        value(field) for field in ("host", "namespace", "token")
+    ):
+        return "עבור OpenShift חובה להזין שרת, Namespace ו-Token."
+    manual_version = (
+        data.get("manual_version")
+        if "manual_version" in data
+        else getattr(existing, "manual_version", None)
+    )
+    if (
+        connection_type == "MANUAL_VERSION"
+        and not str(manual_version or "").strip()
+    ):
+        return "עבור חיבור ידני חובה להזין גרסה ידנית."
+    return None
+
+
+def optional_text(value) -> str | None:
+    text = str(value or "").strip()
+    return text or None
+
+
+def normalize_connection_fields(data: dict) -> None:
+    relevant = {
+        "SSH_COMMAND": {"host", "username", "password", "command", "parser_type"},
+        "URL_VERSION": {"url", "token", "parser_type"},
+        "LOCAL_FOLDER_VERSION": {"local_path"},
+        "OPENSHIFT_PODS": {
+            "host", "namespace", "token", "command", "parser_type"
+        },
+        "MANUAL_VERSION": {"manual_version"},
+    }.get(data.get("connection_type"))
+    if relevant is None:
+        return
+    connection_fields = {
+        "host", "url", "local_path", "namespace", "username", "password",
+        "token", "command", "parser_type", "script_path", "manual_version",
+    }
+    for field in connection_fields - relevant:
+        data[field] = None
+
+
+def encrypt_new_secrets(data: dict) -> None:
+    secret_service = current_app.extensions["atlas_secret_service"]
+    for field in ("password", "token"):
+        if field in data:
+            data[field] = secret_service.encrypt(data[field])
+
+
+def get_systems(db, ids, active_only: bool = False) -> list[System]:
+    try:
+        normalized = list(dict.fromkeys(int(value) for value in ids))
+    except (TypeError, ValueError):
+        return []
+    if not normalized:
+        return []
+    stmt = select(System).where(System.id.in_(normalized))
+    if active_only:
+        stmt = stmt.where(System.is_active.is_(True))
+    systems = list(db.scalars(stmt))
+    by_id = {system.id: system for system in systems}
+    return [by_id[system_id] for system_id in normalized if system_id in by_id]
+
+
+def resolve_check_scope(db, data: dict):
+    process_id = data.get("process_id")
+    if process_id:
+        try:
+            process_id = int(process_id)
+        except (TypeError, ValueError):
+            return [], None, ("מזהה התהליך אינו חוקי", 400)
+        process = ProcessRepository(db).get(process_id)
+        if not process:
+            return [], None, ("התהליך לא נמצא", 404)
+        process_systems = [
+            system for system in process.systems if system.is_active
+        ]
+        if "system_ids" in data:
+            requested_ids = normalize_system_ids(data.get("system_ids", []))
+            if requested_ids is None:
+                return [], process_id, ("רשימת המערכות אינה חוקית", 400)
+            by_id = {system.id: system for system in process_systems}
+            if any(system_id not in by_id for system_id in requested_ids):
+                return [], process_id, (
+                    "אחת המערכות אינה שייכת לתהליך",
+                    400,
+                )
+            systems = [by_id[system_id] for system_id in requested_ids]
+        else:
+            systems = process_systems
+    else:
+        process_id = None
+        systems = get_systems(
+            db, data.get("system_ids", []), active_only=True
+        )
+    if not systems:
+        return [], process_id, ("לא נבחרו מערכות לבדיקה", 400)
+    return systems, process_id, None
+
+
+def resolve_pod_selections(
+    db,
+    systems: list[System],
+    data: dict,
+    process_id: int | None,
+) -> dict[int, list[str] | None]:
+    selections: dict[int, list[str] | None] = {}
+    raw_selections = data.get("pod_selections")
+    manual_selections = raw_selections is not None
+    if manual_selections and not isinstance(raw_selections, dict):
+        raise ValueError("בחירת הפודים אינה חוקית")
+
+    by_id = {system.id: system for system in systems}
+    for system in systems:
+        if system.connection_type != "OPENSHIFT_PODS":
+            continue
+        selected_names = None
+        if manual_selections:
+            selected_names = raw_selections.get(str(system.id))
+            if selected_names is None:
+                selected_names = raw_selections.get(system.id)
+        elif process_id:
+            selected_names = PodResultService.selected_for_process(
+                db,
+                process_id,
+                system.id,
+            )
+        selections[system.id] = (
+            normalize_pod_names(db, system.id, selected_names)
+            if selected_names is not None
+            else None
+        )
+
+    if not manual_selections:
+        return selections
+
+    for raw_system_id in raw_selections:
+        try:
+            system_id = int(raw_system_id)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("מזהה מערכת לבחירת פודים אינו חוקי") from exc
+        system = by_id.get(system_id)
+        if system is None or system.connection_type != "OPENSHIFT_PODS":
+            raise ValueError("בחירת פודים מותרת רק למערכת OpenShift שנבחרה לבדיקה")
+    return selections
+
+
+def normalize_pod_names(db, system_id: int, raw_names) -> list[str]:
+    if not isinstance(raw_names, list) or not raw_names:
+        raise ValueError("יש לבחור לפחות Pod אחד")
+    available = {
+        pod["name"]
+        for pod in PodResultService.list_for_system(db, system_id)
+    }
+    names = list(dict.fromkeys(
+        str(name).strip() for name in raw_names if str(name).strip()
+    ))
+    if not names or any(name not in available for name in names):
+        raise ValueError("אחד הפודים שנבחרו אינו קיים במערכת")
+    return names
+
+
+def normalize_system_ids(ids) -> list[int] | None:
+    try:
+        return list(dict.fromkeys(int(value) for value in ids))
+    except (TypeError, ValueError):
+        return None
+
+
+def set_process_systems(
+    db,
+    process: Process,
+    ids,
+    pod_selections=None,
+) -> None:
+    systems = get_systems(db, ids)
+    process.systems = systems
+    db.flush()
+    order_by_id = {system.id: index for index, system in enumerate(systems)}
+    links = db.scalars(
+        select(ProcessSystem).where(ProcessSystem.process_id == process.id)
+    )
+    for link in links:
+        link.display_order = order_by_id[link.system_id]
+    if pod_selections is None:
+        return
+    if not isinstance(pod_selections, dict):
+        raise ValueError("בחירת הפודים אינה חוקית")
+    by_id = {system.id: system for system in systems}
+    normalized: dict[int, list[str]] = {}
+    for raw_system_id, raw_names in pod_selections.items():
+        try:
+            system_id = int(raw_system_id)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("מזהה מערכת לבחירת פודים אינו חוקי") from exc
+        system = by_id.get(system_id)
+        if system is None or system.connection_type != "OPENSHIFT_PODS":
+            raise ValueError("בחירת פודים מותרת רק למערכת OpenShift בתהליך")
+        if not isinstance(raw_names, list) or not raw_names:
+            raise ValueError("יש לבחור לפחות Pod אחד")
+        available = {
+            pod["name"]
+            for pod in PodResultService.list_for_system(db, system_id)
+        }
+        names = list(dict.fromkeys(
+            str(name).strip() for name in raw_names if str(name).strip()
+        ))
+        if not names or any(name not in available for name in names):
+            raise ValueError("אחד הפודים שנבחרו אינו קיים במערכת")
+        normalized[system_id] = names
+    PodResultService.replace_process_selections(
+        db,
+        process.id,
+        normalized,
+    )

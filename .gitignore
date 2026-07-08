@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+instance/*.db
+instance/*.db-shm
+instance/*.db-wal
+instance/*.log
+instance/*.log.*
+instance/backups/
+*.xlsx
+*.pdf

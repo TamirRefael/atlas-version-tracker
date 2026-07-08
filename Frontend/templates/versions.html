@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}גרסאות | Atlas{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><h1>גרסאות</h1><p>בדיקה ומעקב אחר גרסאות המערכות</p></div>
+  <div class="heading-actions">
+    <button id="export-excel" class="button secondary">⇩ ייצוא Excel</button>
+    <button id="export-pdf" class="button secondary">⇩ ייצוא PDF</button>
+  </div>
+</div>
+
+<section class="panel filter-panel">
+  <div class="filter-grid">
+    <label class="field"><span>חיפוש מערכת</span><input id="system-search" type="search" placeholder="חיפוש לפי שם מערכת או שרת"></label>
+    <label class="field"><span>סינון לפי תהליך</span><select id="process-filter"><option value="">כל התהליכים</option></select></label>
+    <button id="run-checks" class="button primary large">▷ בדוק גרסאות</button>
+  </div>
+  <div class="selection-row">
+    <span id="selection-summary">לא נבחרו מערכות</span>
+    <button id="select-all" class="link-button">בחר הכל</button>
+    <span class="divider">|</span>
+    <button id="clear-selection" class="link-button">נקה בחירה</button>
+  </div>
+</section>
+
+<section id="check-progress" class="panel check-progress" aria-live="polite" hidden>
+  <div class="check-progress-header">
+    <strong>התקדמות בדיקת גרסאות</strong>
+    <span id="check-progress-count">0 / 0</span>
+  </div>
+  <div class="progress-track" role="progressbar" aria-label="התקדמות בדיקת גרסאות" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    <div id="check-progress-bar" class="progress-bar"></div>
+  </div>
+  <div class="check-progress-status">
+    <span id="check-progress-percent">0%</span>
+    <span id="check-current-system">מכין את הבדיקה…</span>
+  </div>
+</section>
+
+<section class="panel table-panel">
+  <div class="panel-toolbar">
+    <div class="availability"><span class="availability-dot"></span><span id="availability-text">טוען מערכות…</span></div>
+    <div class="toolbar-actions">
+      <span id="last-check">בדיקה אחרונה: טרם בוצעה</span>
+      <button id="refresh-all" class="button secondary small">↻ רענן הכל</button>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table id="versions-table">
+      <thead><tr>
+        <th>בחר</th>
+        <th data-sort="system_name">מערכת</th>
+        <th data-sort="subsystem_name">תת מערכת / שרת</th>
+        <th data-sort="latest_version">גרסה עדכנית</th>
+        <th data-sort="last_status">סטטוס</th>
+        <th data-sort="is_changed">שינוי</th>
+        <th data-sort="last_checked_at">זמן בדיקה</th>
+        <th>פעולות</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <div class="pagination" data-table="versions-table"></div>
+</section>
+{% endblock %}
+{% block modals %}
+<dialog id="cache-choice-dialog" class="modal">
+  <div class="cache-choice-content">
+    <div class="modal-header">
+      <h2>תוצאות בדיקה אחרונות</h2>
+      <button id="close-cache-dialog" class="modal-close" type="button" title="סגור" aria-label="סגור">×</button>
+    </div>
+    <p id="cache-choice-message">המערכות נבדקו לאחרונה. האם להשתמש בתוצאות האחרונות או להריץ בדיקה חדשה?</p>
+    <div class="modal-actions">
+      <button id="use-cached-results" class="button secondary" type="button">השתמש בתוצאות האחרונות</button>
+      <button id="run-fresh-check" class="button primary" type="button">הרץ בדיקה חדשה</button>
+    </div>
+  </div>
+</dialog>
+{% endblock %}
