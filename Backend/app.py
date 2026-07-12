@@ -6,7 +6,7 @@ import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, render_template, request
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -17,6 +17,7 @@ from Backend.routes.api import api_bp
 from Backend.routes.exports import exports_bp
 from Backend.routes.pages import pages_bp
 from Backend.services.backup_service import backup_database
+from Backend.services.concurrency_limiter import ConcurrencyLimiter
 from Backend.services.login_rate_limiter import LoginRateLimiter
 from Backend.services.check_run_coordinator import CheckRunCoordinator
 from Backend.services.secret_service import SecretService
@@ -86,6 +87,9 @@ def create_app(config_object=Config) -> Flask:
     app.extensions["atlas_secret_service"] = SecretService(app.config["ENCRYPTION_KEY"])
     app.extensions["admin_login_limiter"] = LoginRateLimiter()
     app.extensions["check_run_coordinator"] = CheckRunCoordinator()
+    app.extensions["check_concurrency_limiter"] = ConcurrencyLimiter(
+        app.config.get("MAX_CONCURRENT_CHECKS", 4)
+    )
     init_database(app)
     app.register_blueprint(pages_bp)
     app.register_blueprint(api_bp)
@@ -106,13 +110,29 @@ def create_app(config_object=Config) -> Flask:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
 
+    def _error_response(status: int, title: str, message: str):
+        # API consumers get JSON; page navigation gets a real error page
+        # instead of raw JSON in the browser.
+        if request.path.startswith("/api/"):
+            return jsonify({"error": message}), status
+        return render_template(
+            "error.html",
+            active="",
+            error_title=title,
+            error_message=message,
+        ), status
+
     @app.errorhandler(404)
     def not_found(_error):
-        return jsonify({"error": "המשאב לא נמצא"}), 404
+        return _error_response(404, "הדף לא נמצא", "המשאב לא נמצא")
+
+    @app.errorhandler(413)
+    def payload_too_large(_error):
+        return _error_response(413, "הבקשה גדולה מדי", "הבקשה גדולה מדי")
 
     @app.errorhandler(500)
     def server_error(_error):
-        return jsonify({"error": "אירעה שגיאה פנימית"}), 500
+        return _error_response(500, "שגיאה פנימית", "אירעה שגיאה פנימית")
 
     return app
 

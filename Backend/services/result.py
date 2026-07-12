@@ -2,6 +2,14 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 
+# Check statuses. "sa" (stand-alone) marks systems whose version is managed
+# manually inside Atlas rather than read from a live connection; the UI
+# renders it as "SA".
+STATUS_SUCCESS = "success"
+STATUS_MANUAL = "sa"
+STATUS_FAILED = "failed"
+SUCCESS_STATUSES = frozenset({STATUS_SUCCESS, STATUS_MANUAL})
+
 
 @dataclass(slots=True)
 class CheckResult:

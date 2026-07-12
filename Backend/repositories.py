@@ -51,10 +51,18 @@ class HistoryRepository:
     def __init__(self, session: Session):
         self.session = session
 
-    def list(self) -> list[VersionHistory]:
+    def list(
+        self,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[VersionHistory]:
         stmt = (
             select(VersionHistory)
             .options(selectinload(VersionHistory.system), selectinload(VersionHistory.process))
-            .order_by(VersionHistory.checked_at.desc())
+            .order_by(VersionHistory.checked_at.desc(), VersionHistory.id.desc())
         )
+        if offset:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
         return list(self.session.scalars(stmt))

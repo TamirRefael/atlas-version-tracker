@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from flask import jsonify, request
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from Backend.database import get_session
@@ -47,7 +48,13 @@ def create_process():
         )
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Two concurrent creates can both pass the existence check; the
+        # unique constraint is the authoritative guard.
+        db.rollback()
+        return jsonify({"error": "קיים תהליך בשם זה"}), 409
     return jsonify(process.to_dict()), 201
 
 
@@ -81,7 +88,11 @@ def update_process(process_id: int):
         )
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return jsonify({"error": "קיים תהליך בשם זה"}), 409
     return jsonify(process.to_dict())
 
 
@@ -116,7 +127,11 @@ def duplicate_process(process_id: int):
         [system.id for system in source.systems],
         source_selections,
     )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return jsonify({"error": "קיים תהליך בשם זה"}), 409
     return jsonify(duplicate.to_dict()), 201
 
 

@@ -23,7 +23,11 @@ def admin_login():
             "error": f"ניסיונות כניסה רבים מדי. ניתן לנסות שוב בעוד {minutes} דקות"
         }), 429
     password = str((request.get_json(silent=True) or {}).get("password", ""))
-    if not hmac.compare_digest(password, admin_password):
+    # compare_digest on str raises TypeError for non-ASCII input, so compare
+    # UTF-8 bytes — Hebrew admin passwords must work.
+    if not hmac.compare_digest(
+        password.encode("utf-8"), admin_password.encode("utf-8")
+    ):
         blocked_seconds = limiter.record_failure(client_key)
         if blocked_seconds:
             return jsonify({

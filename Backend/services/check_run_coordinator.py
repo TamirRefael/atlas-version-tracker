@@ -41,6 +41,7 @@ class CheckRunCoordinator:
     def __init__(self, retention_seconds: int = 3600):
         self.retention_seconds = retention_seconds
         self._runs: dict[int, ActiveRun] = {}
+        self._expired: list[int] = []
         self._lock = Lock()
 
     def register(
@@ -72,6 +73,39 @@ class CheckRunCoordinator:
             if state is not None:
                 state.touched_at = monotonic()
             return state
+
+    def snapshot(self, run_id: int) -> dict | None:
+        """Consistent copy of a run's live state for status/finish endpoints.
+
+        Status polls must not iterate the live dicts while parallel
+        per-system checks mutate them, so everything is copied under the lock.
+        """
+        with self._lock:
+            self._prune()
+            state = self._runs.get(run_id)
+            if state is None:
+                return None
+            state.touched_at = monotonic()
+            return {
+                "kind": state.kind,
+                "process_id": state.process_id,
+                "system_ids": list(state.system_ids),
+                "completed": dict(state.completed),
+                "in_progress": set(state.in_progress),
+                "remaining_ids": state.remaining_ids(),
+                "context": dict(state.context),
+            }
+
+    def drain_expired(self) -> list[int]:
+        """Run ids pruned for inactivity since the last drain.
+
+        The coordinator has no database access; callers finalize the
+        matching DB rows so abandoned runs don't stay "running" forever.
+        """
+        with self._lock:
+            self._prune()
+            expired, self._expired = self._expired, []
+            return expired
 
     def claim(self, run_id: int, system_id: int) -> bool:
         """Atomically mark a system as being checked; False when already taken."""
@@ -117,3 +151,4 @@ class CheckRunCoordinator:
         ]
         for run_id in stale_ids:
             self._runs.pop(run_id, None)
+            self._expired.append(run_id)

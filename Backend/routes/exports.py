@@ -73,7 +73,7 @@ def export_comparison(format_name: str):
 
 def _export_response(format_name: str, rows: list[dict], export_type: str):
     if format_name not in {"excel", "pdf", "csv"}:
-        return jsonify({"error": "פורמט הייצוא אינו נתמך"}), 404
+        return jsonify({"error": "פורמט הייצוא אינו נתמך"}), 400
     stamp = utc_now().astimezone(ISRAEL_TZ).strftime("%Y%m%d_%H%M")
     prefix = {
         "versions": "atlas_versions",

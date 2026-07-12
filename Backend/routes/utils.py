@@ -3,9 +3,9 @@ from __future__ import annotations
 from functools import wraps
 
 from flask import current_app, jsonify, session
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
-from Backend.models import Process, ProcessSystem, System
+from Backend.models import Process, ProcessPodSelection, ProcessSystem, System
 from Backend.repositories import ProcessRepository
 from Backend.services.pod_result_service import PodResultService
 
@@ -19,6 +19,15 @@ SYSTEM_FIELDS = {
 CONNECTION_TYPES = {
     "SSH_COMMAND", "URL_VERSION", "LOCAL_FOLDER_VERSION", "OPENSHIFT_PODS",
     "MANUAL_VERSION",
+}
+# SQLite does not enforce VARCHAR lengths, so incoming values are capped
+# here. Text columns get a generous cap to block megabyte payloads.
+FIELD_MAX_LENGTHS = {
+    "system_name": 120, "subsystem_name": 120, "connection_type": 40,
+    "host": 255, "url": 500, "local_path": 500, "namespace": 120,
+    "username": 120, "parser_type": 80, "script_path": 500,
+    "manual_version": 255, "description": 4000, "command": 4000,
+    "password": 4000, "token": 4000,
 }
 
 
@@ -45,11 +54,15 @@ def clean_system_data(data: dict, apply_defaults: bool = False) -> dict:
     for key in SYSTEM_FIELDS - {"is_active", "ssl_verify", "port"}:
         if key in cleaned:
             value = str(cleaned[key]).strip()
-            cleaned[key] = (
-                value
-                if key in {"system_name", "subsystem_name", "connection_type"}
-                else value or None
-            )
+            if key in {"system_name", "subsystem_name", "connection_type"}:
+                if value:
+                    cleaned[key] = value
+                else:
+                    # A blank core field means "keep the existing value" on
+                    # update; creation rejects it in validate_system first.
+                    cleaned.pop(key)
+            else:
+                cleaned[key] = value or None
     return cleaned
 
 
@@ -59,7 +72,23 @@ def parse_bool(value) -> bool:
     return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
 
+def validate_field_shapes(data: dict) -> str | None:
+    for field, limit in FIELD_MAX_LENGTHS.items():
+        value = data.get(field)
+        if value is None:
+            continue
+        if isinstance(value, (dict, list)):
+            return "אחד השדות שהוזנו אינו חוקי"
+        if len(str(value)) > limit:
+            return f"הערך בשדה {field} ארוך מדי (עד {limit} תווים)"
+    return None
+
+
 def validate_system(data: dict, existing: System | None = None) -> str | None:
+    shape_error = validate_field_shapes(data)
+    if shape_error:
+        return shape_error
+
     def value(field: str):
         incoming = data.get(field)
         if incoming is not None and str(incoming).strip():
@@ -137,10 +166,7 @@ def encrypt_new_secrets(data: dict) -> None:
 
 
 def get_systems(db, ids, active_only: bool = False) -> list[System]:
-    try:
-        normalized = list(dict.fromkeys(int(value) for value in ids))
-    except (TypeError, ValueError):
-        return []
+    normalized = normalize_system_ids(ids)
     if not normalized:
         return []
     stmt = select(System).where(System.id.in_(normalized))
@@ -179,9 +205,17 @@ def resolve_check_scope(db, data: dict):
             systems = process_systems
     else:
         process_id = None
-        systems = get_systems(
-            db, data.get("system_ids", []), active_only=True
-        )
+        requested_ids = normalize_system_ids(data.get("system_ids", []))
+        if requested_ids is None:
+            return [], None, ("רשימת המערכות אינה חוקית", 400)
+        systems = get_systems(db, requested_ids)
+        found_ids = {system.id for system in systems}
+        # An unknown or inactive requested system is an error, not a silent
+        # skip — the caller must not believe every requested system ran.
+        if any(system_id not in found_ids for system_id in requested_ids):
+            return [], None, ("אחת המערכות שנבחרו לא נמצאה", 404)
+        if any(not system.is_active for system in systems):
+            return [], None, ("אחת המערכות שנבחרו אינה פעילה", 400)
     if not systems:
         return [], process_id, ("לא נבחרו מערכות לבדיקה", 400)
     return systems, process_id, None
@@ -295,6 +329,16 @@ def set_process_systems(
     )
     for link in links:
         link.display_order = order_by_id[link.system_id]
+    # Selections for systems that are no longer linked must not survive:
+    # they would silently re-scope checks if the system is ever re-added.
+    stale = delete(ProcessPodSelection).where(
+        ProcessPodSelection.process_id == process.id
+    )
+    if order_by_id:
+        stale = stale.where(
+            ProcessPodSelection.system_id.not_in(list(order_by_id))
+        )
+    db.execute(stale)
     if pod_selections is None:
         return
     if not isinstance(pod_selections, dict):
@@ -309,18 +353,7 @@ def set_process_systems(
         system = by_id.get(system_id)
         if system is None or system.connection_type != "OPENSHIFT_PODS":
             raise ValueError("בחירת פודים מותרת רק למערכת OpenShift בתהליך")
-        if not isinstance(raw_names, list) or not raw_names:
-            raise ValueError("יש לבחור לפחות Pod אחד")
-        available = {
-            pod["name"]
-            for pod in PodResultService.list_for_system(db, system_id)
-        }
-        names = list(dict.fromkeys(
-            str(name).strip() for name in raw_names if str(name).strip()
-        ))
-        if not names or any(name not in available for name in names):
-            raise ValueError("אחד הפודים שנבחרו אינו קיים במערכת")
-        normalized[system_id] = names
+        normalized[system_id] = normalize_pod_names(db, system_id, raw_names)
     PodResultService.replace_process_selections(
         db,
         process.id,

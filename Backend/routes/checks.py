@@ -15,8 +15,38 @@ from Backend.routes.utils import (
     resolve_check_scope,
     resolve_pod_selections,
 )
+from Backend.services.timezone_service import utc_now
 from Backend.services.version_cache_service import VersionCacheService
 from Backend.services.version_service import VersionService
+
+
+CHECKS_BUSY_ERROR = "השרת עמוס בבדיקות פעילות — נסו שוב בעוד רגע"
+NOTES_MAX_LENGTH = 1000
+
+
+def limited_notes(data: dict) -> tuple[str | None, str | None]:
+    """Sanitized notes value, or an error when the input is oversized."""
+    notes = optional_text(data.get("notes"))
+    if notes and len(notes) > NOTES_MAX_LENGTH:
+        return None, f"ההערה ארוכה מדי (עד {NOTES_MAX_LENGTH} תווים)"
+    return notes, None
+
+
+def finalize_expired_runs(db, coordinator) -> None:
+    """Close DB rows for runs the coordinator pruned for inactivity.
+
+    A client that starts a run and disappears leaves the row "running";
+    once the in-memory state expires, the row is finalized as partial.
+    """
+    finalized = False
+    for run_id in coordinator.drain_expired():
+        run = db.get(VersionCheckRun, run_id)
+        if run is not None and run.finished_at is None:
+            run.status = "partial"
+            run.finished_at = utc_now()
+            finalized = True
+    if finalized:
+        db.commit()
 
 
 @api_bp.post("/checks")
@@ -39,13 +69,22 @@ def run_checks():
                 pod_selections,
             )
         )
-    results = VersionService(db, current_app.config).check_systems(
-        systems,
-        process_id,
-        initiated_by="admin" if session.get("admin") else "user",
-        notes=optional_text(data.get("notes")),
-        pod_selections=pod_selections,
-    )
+    notes, notes_error = limited_notes(data)
+    if notes_error:
+        return jsonify({"error": notes_error}), 400
+    limiter = current_app.extensions["check_concurrency_limiter"]
+    if not limiter.try_acquire():
+        return jsonify({"error": CHECKS_BUSY_ERROR}), 429
+    try:
+        results = VersionService(db, current_app.config).check_systems(
+            systems,
+            process_id,
+            initiated_by="admin" if session.get("admin") else "user",
+            notes=notes,
+            pod_selections=pod_selections,
+        )
+    finally:
+        limiter.release()
     return jsonify(results)
 
 
@@ -56,35 +95,44 @@ def run_multiple_process_checks():
     process_ids = normalize_system_ids(data.get("process_ids", []))
     if process_ids is None or not process_ids:
         return jsonify({"error": "יש לבחור לפחות תהליך אחד"}), 400
-    processes = [
-        ProcessRepository(db).get(process_id)
-        for process_id in process_ids
-    ]
+    repository = ProcessRepository(db)
+    processes = [repository.get(process_id) for process_id in process_ids]
     if any(process is None for process in processes):
         return jsonify({"error": "אחד התהליכים שנבחרו לא נמצא"}), 404
-    service = VersionService(db, current_app.config)
-    payload = []
-    for process in processes:
-        systems = [system for system in process.systems if system.is_active]
-        if not systems:
+    notes, notes_error = limited_notes(data)
+    if notes_error:
+        return jsonify({"error": notes_error}), 400
+    limiter = current_app.extensions["check_concurrency_limiter"]
+    if not limiter.try_acquire():
+        return jsonify({"error": CHECKS_BUSY_ERROR}), 429
+    try:
+        service = VersionService(db, current_app.config)
+        payload = []
+        for process in processes:
+            systems = [
+                system for system in process.systems if system.is_active
+            ]
+            if not systems:
+                payload.append({
+                    "process_id": process.id,
+                    "process_name": process.process_name,
+                    "results": [],
+                    "error": "לא נבחרו מערכות פעילות לתהליך",
+                })
+                continue
+            results = service.check_systems(
+                systems,
+                process.id,
+                initiated_by="admin" if session.get("admin") else "user",
+                notes=notes,
+            )
             payload.append({
                 "process_id": process.id,
                 "process_name": process.process_name,
-                "results": [],
-                "error": "לא נבחרו מערכות פעילות לתהליך",
+                "results": results,
             })
-            continue
-        results = service.check_systems(
-            systems,
-            process.id,
-            initiated_by="admin" if session.get("admin") else "user",
-            notes=optional_text(data.get("notes")),
-        )
-        payload.append({
-            "process_id": process.id,
-            "process_name": process.process_name,
-            "results": results,
-        })
+    finally:
+        limiter.release()
     return jsonify(payload)
 
 
@@ -151,10 +199,14 @@ def start_check_run():
         pod_selections = resolve_pod_selections(db, systems, data, process_id)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+    notes, notes_error = limited_notes(data)
+    if notes_error:
+        return jsonify({"error": notes_error}), 400
+    finalize_expired_runs(db, current_app.extensions["check_run_coordinator"])
     run = VersionService(db, current_app.config).start_run(
         process_id,
         initiated_by="admin" if session.get("admin") else "user",
-        notes=optional_text(data.get("notes")),
+        notes=notes,
     )
     current_app.extensions["check_run_coordinator"].register(
         run.id,
@@ -188,19 +240,26 @@ def check_run_status(run_id: int):
     run means the run is stale (server restart / retention timeout).
     """
     coordinator = current_app.extensions["check_run_coordinator"]
-    state = coordinator.get(run_id)
+    snap = coordinator.snapshot(run_id)
     db = get_session()
-    if state is None:
+    finalize_expired_runs(db, coordinator)
+    if snap is None:
         run = db.get(VersionCheckRun, run_id)
         if run is None:
             return jsonify({"error": "הרצת הבדיקה לא נמצאה"}), 404
+        if run.finished_at is None and run.status == "running":
+            # The coordinator no longer knows this run (retention timeout or
+            # restart) — finalize the row instead of reporting it live.
+            run.status = "partial"
+            run.finished_at = utc_now()
+            db.commit()
         return jsonify({
             "run_id": run.id,
             "active": False,
             "status": run.status,
             "finished": run.finished_at is not None,
         })
-    remaining_ids = state.remaining_ids()
+    remaining_ids = snap["remaining_ids"]
     systems_by_id = {}
     if remaining_ids:
         systems_by_id = {
@@ -213,15 +272,15 @@ def check_run_status(run_id: int):
         "run_id": run_id,
         "active": True,
         "status": "running",
-        "kind": state.kind,
-        "process_id": state.process_id,
-        "completed": len(state.completed),
-        "completed_ids": list(state.completed.keys()),
-        "total": len(state.system_ids),
+        "kind": snap["kind"],
+        "process_id": snap["process_id"],
+        "completed": len(snap["completed"]),
+        "completed_ids": list(snap["completed"]),
+        "total": len(snap["system_ids"]),
         "failed": sum(
-            1 for status in state.completed.values() if status == "failed"
+            1 for status in snap["completed"].values() if status == "failed"
         ),
-        "in_progress": len(state.in_progress),
+        "in_progress": len(snap["in_progress"]),
         "remaining_systems": [
             {
                 "id": system_id,
@@ -269,26 +328,30 @@ def check_one_system(run_id: int, system_id: int):
 @api_bp.post("/checks/runs/<int:run_id>/finish")
 def finish_check_run(run_id: int):
     coordinator = current_app.extensions["check_run_coordinator"]
-    state = coordinator.get(run_id)
-    if state is None:
+    snap = coordinator.snapshot(run_id)
+    if snap is None:
         run = get_session().get(VersionCheckRun, run_id)
         if run and run.finished_at:
             return jsonify(run.to_dict())
         return jsonify({"error": "הרצת הבדיקה אינה פעילה"}), 404
-    if state.kind != "versions":
+    if snap["kind"] != "versions":
         # Comparison runs are finalized through their own endpoints, which
         # also compute and return the comparison rows.
         return jsonify({"error": "סוג ההרצה אינו מתאים לנקודת סיום זו"}), 400
+    if snap["in_progress"]:
+        # A finish racing an in-flight system check would strand that
+        # check's coordinator.complete() on a missing run.
+        return jsonify({"error": "יש בדיקות שעדיין רצות בהרצה זו"}), 409
     run = VersionService(get_session(), current_app.config).finish_run(
         run_id,
-        list(state.completed.values()),
-        total=len(state.system_ids),
+        list(snap["completed"].values()),
+        total=len(snap["system_ids"]),
     )
     # Drop the in-memory state only after the DB row was finalized, so a
     # failure above leaves the run resumable instead of stranded as "running".
     coordinator.pop(run_id)
     return jsonify({
         **run.to_dict(),
-        "completed": len(state.completed),
-        "total": len(state.system_ids),
+        "completed": len(snap["completed"]),
+        "total": len(snap["system_ids"]),
     })

@@ -858,7 +858,14 @@ class AtlasTestCase(unittest.TestCase):
             row for row in self.client.get("/api/history").get_json()
             if row["system_id"] == system_id
         ]
-        self.assertEqual(len(history), 3)
+        # Creation, the note update, and the unchanged resubmit are all
+        # recorded; the plain /api/checks run adds the fourth row.
+        self.assertEqual(len(history), 4)
+        creation_row = history[-1]
+        self.assertEqual(creation_row["message"], "Manual version created")
+        self.assertEqual(creation_row["new_version"], "1.0.0")
+        self.assertIsNone(creation_row["previous_version"])
+        self.assertFalse(creation_row["is_changed"])
         self.assertEqual(history[0]["previous_version"], "2.0.0")
         self.assertEqual(history[0]["new_version"], "2.0.0")
         self.assertFalse(history[0]["is_changed"])
@@ -2241,7 +2248,7 @@ class AtlasTestCase(unittest.TestCase):
             "message": "fresh result",
         }
         with patch(
-            "Backend.routes.api.VersionService.check_systems",
+            "Backend.routes.comparisons.VersionService.check_systems",
             return_value=[check_result],
         ):
             response = self.client.post(

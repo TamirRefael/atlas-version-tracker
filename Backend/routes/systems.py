@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from flask import current_app, jsonify, request
+from sqlalchemy import select
 
 from Backend.database import get_session
 from Backend.models import System
@@ -16,6 +17,35 @@ from Backend.routes.utils import (
 from Backend.services.pod_result_service import PodResultService
 from Backend.services.timezone_service import utc_iso
 from Backend.services.version_service import VersionService
+
+
+def _duplicate_system_exists(
+    db,
+    system_name: str,
+    subsystem_name: str,
+    exclude_id: int | None = None,
+) -> bool:
+    stmt = select(System).where(
+        System.system_name == system_name,
+        System.subsystem_name == subsystem_name,
+    )
+    if exclude_id is not None:
+        stmt = stmt.where(System.id != exclude_id)
+    return db.scalar(stmt) is not None
+
+
+def _record_manual_check(db, system: System, message: str, notes: str | None = None) -> dict:
+    """Run the manual-version provider so the change lands in run history."""
+    service = VersionService(db, current_app.config)
+    run = service.start_run(initiated_by="admin", notes=notes or message)
+    result = service.check_system(
+        system,
+        execution_id=run.id,
+        message_override=message,
+        allow_inactive=True,
+    )
+    service.finish_run(run.id, [result["status"]], total=1)
+    return result
 
 
 @api_bp.get("/dashboard")
@@ -63,12 +93,19 @@ def create_system():
         return jsonify({"error": error}), 400
     cleaned = clean_system_data(data, apply_defaults=True)
     normalize_connection_fields(cleaned)
+    if _duplicate_system_exists(
+        db, cleaned["system_name"], cleaned["subsystem_name"]
+    ):
+        return jsonify({"error": "קיימת מערכת עם אותו שם ותת-מערכת"}), 409
     encrypt_new_secrets(cleaned)
     system = System(**cleaned)
-    if system.connection_type == "MANUAL_VERSION":
-        system.latest_version = system.manual_version
-        system.last_status = "sa"
     db.add(system)
+    if system.connection_type == "MANUAL_VERSION":
+        # Manual systems get their initial version through the regular check
+        # flow, so creation is recorded as a run + history row like updates.
+        db.flush()
+        _record_manual_check(db, system, "Manual version created")
+        return jsonify(system.to_dict()), 201
     db.commit()
     return jsonify(system.to_dict()), 201
 
@@ -89,27 +126,27 @@ def update_system(system_id: int):
         if not cleaned.get(secret_field):
             cleaned.pop(secret_field, None)
     normalize_connection_fields(cleaned)
+    if _duplicate_system_exists(
+        db,
+        cleaned.get("system_name", system.system_name),
+        cleaned.get("subsystem_name", system.subsystem_name),
+        exclude_id=system.id,
+    ):
+        return jsonify({"error": "קיימת מערכת עם אותו שם ותת-מערכת"}), 409
     encrypt_new_secrets(cleaned)
+    previous_manual_version = system.manual_version
     for field, value in cleaned.items():
         setattr(system, field, value)
+    # Record a run + history row only when the manual version actually
+    # changed; resubmitting an unchanged form must not pollute history.
     should_record_manual_update = (
         system.connection_type == "MANUAL_VERSION"
         and "manual_version" in cleaned
+        and cleaned["manual_version"] != previous_manual_version
     )
     if should_record_manual_update:
         db.flush()
-        service = VersionService(db, current_app.config)
-        run = service.start_run(
-            initiated_by="admin",
-            notes="Manual version updated",
-        )
-        result = service.check_system(
-            system,
-            execution_id=run.id,
-            message_override="Manual version updated",
-            allow_inactive=True,
-        )
-        service.finish_run(run.id, [result["status"]], total=1)
+        _record_manual_check(db, system, "Manual version updated")
         return jsonify(system.to_dict())
     db.commit()
     return jsonify(system.to_dict())
@@ -144,18 +181,12 @@ def update_manual_version(system_id: int):
         if note
         else "Manual version updated"
     )
-    service = VersionService(db, current_app.config)
-    run = service.start_run(
-        initiated_by="admin",
+    result = _record_manual_check(
+        db,
+        system,
+        message,
         notes=note or "Manual version updated",
     )
-    result = service.check_system(
-        system,
-        execution_id=run.id,
-        message_override=message,
-        allow_inactive=True,
-    )
-    service.finish_run(run.id, [result["status"]], total=1)
     return jsonify(result)
 
 
