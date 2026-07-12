@@ -1,0 +1,8 @@
+trying to connect...
+Connection successfuly
+
+VERSION OUTPUT:
+v3.0.5
+
+Connection closed
+Process finished with exit code 0

@@ -1,0 +1,12 @@
+pod_name | version | source
+----------------------------------------------------------------------------------------------------
+air-assignment-handler-service-6c775b778-p6cmm | 2.1.2 | package.json
+combat-data-redis-77bf58f56f-dv5vm | version not found
+combat-data-resolver-service-8544f67598-7mdvx | 1.7.5 | package.json
+combat-data-writer-service-96b9c97fc-24xcg | 1.6.3 | package.json
+connectivity-matrix-translator-service-76bb5884df-1c0bv | 1.1.1 | package.json
+connectivity-resolver-service-6849cb5d-9s7gb | 3.2.1 | package.json
+connectivity-resolver-service-6849cb5d-cfxj6 | 3.2.1 | package.json
+connectivity-resolver-service-6849cb5d-czhlm | 3.2.1 | package.json
+connectivity-resolver-service-v3-85bb78d75c-59bsm | 3.2.2 | package.json
+connectivity-resolver-service-v3-85bb78d75c-6bg8w | version not found

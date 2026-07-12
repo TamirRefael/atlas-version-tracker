@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}ניהול | Atlas{% endblock %}
+{% block content %}
+<div id="admin-login" class="login-shell" {% if admin_authenticated %}hidden{% endif %}>
+  <section class="login-card">
+    <div class="login-logo"><span class="theme-logo login-unit-logo" aria-hidden="true"><img class="unit-logo-light" src="{{ url_for('static', filename='img/unit-logo-light.png') }}" alt=""><img class="unit-logo-dark" src="{{ url_for('static', filename='img/unit-logo-dark.png') }}" alt=""></span><strong>Atlas</strong></div>
+    <h1>כניסה לניהול</h1>
+    <p>הזן סיסמת מנהל כדי להמשיך</p>
+    <form id="login-form">
+      <div class="field"><label for="admin-password"><span>סיסמה</span></label><div class="password-input-wrap"><input id="admin-password" type="password" required autocomplete="current-password"><button id="toggle-admin-password" class="password-toggle" type="button" title="הצג סיסמה" aria-label="הצג סיסמה" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.8"/><path class="eye-slash" d="M4 4 20 20"/></svg></button></div></div>
+      <button class="button primary full" type="submit">כניסה</button>
+    </form>
+  </section>
+</div>
+<div id="admin-content" {% if not admin_authenticated %}hidden{% endif %}>
+  <div class="page-heading">
+    <div><h1>ניהול מערכות</h1><p>הגדרת מקורות וחיבורי בדיקת גרסאות</p></div>
+    <div class="heading-actions"><button id="logout" class="button secondary">יציאה</button><button id="add-system" class="button primary">＋ הוסף מערכת</button></div>
+  </div>
+  <section class="panel table-panel">
+    <div class="panel-toolbar"><label class="search-inline">⌕ <input id="admin-search" type="search" placeholder="חיפוש מערכת"></label><span id="admin-count"></span></div>
+    <div class="table-wrap">
+      <table id="admin-table">
+        <thead><tr><th>מערכת</th><th>תת מערכת / שרת</th><th>סוג התחברות</th><th>כתובת / URL</th><th>פקודה / נתיב</th><th>בדיקה אחרונה</th><th>סטטוס</th><th>פעולות</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="pagination" data-table="admin-table"></div>
+  </section>
+</div>
+{% endblock %}
+{% block modals %}
+<dialog id="system-dialog" class="modal extra-wide">
+  <form id="system-form">
+    <input id="system-id" type="hidden">
+    <div class="modal-header"><h2 id="system-dialog-title">הוספת מערכת</h2><button type="button" class="modal-close" aria-label="סגירה">×</button></div>
+    <div class="form-grid">
+      <label class="field"><span>שם מערכת *</span><input name="system_name" required maxlength="120"></label>
+      <label class="field"><span>תת מערכת / שרת *</span><input name="subsystem_name" required maxlength="120"></label>
+      <label class="field span-2"><span>תיאור</span><input name="description" maxlength="1000"></label>
+      <label class="field"><span>סוג התחברות *</span><select name="connection_type" required>
+        <option value="SSH_COMMAND">פקודת SSH</option><option value="URL_VERSION">כתובת URL</option><option value="LOCAL_FOLDER_VERSION">תיקייה מקומית</option><option value="OPENSHIFT_PODS">OpenShift Pods</option><option value="MANUAL_VERSION">חיבור ידני</option>
+      </select></label>
+      <label class="field span-2 manual-version-field" data-connections="MANUAL_VERSION"><span>גרסה ידנית *</span><input name="manual_version" maxlength="255" placeholder="לדוגמה: 2.4.1"></label>
+      <label class="field" data-connections="SSH_COMMAND OPENSHIFT_PODS"><span>Host</span><input name="host" maxlength="255"></label>
+      <label class="field" data-connections="SSH_COMMAND"><span>Port</span><input name="port" type="number" min="1" max="65535" value="22"></label>
+      <label class="field" data-connections="URL_VERSION"><span>URL</span><input name="url" maxlength="500"></label>
+      <label class="field" data-connections="LOCAL_FOLDER_VERSION"><span>נתיב מקומי</span><input name="local_path" maxlength="500"></label>
+      <label class="field" data-connections="OPENSHIFT_PODS"><span>Namespace</span><input name="namespace" maxlength="120"></label>
+      <label class="field" data-connections="SSH_COMMAND"><span>שם משתמש</span><input name="username" autocomplete="off" maxlength="120"></label>
+      <div class="field" data-connections="SSH_COMMAND"><label for="system-password"><span>סיסמה</span></label><div class="password-input-wrap"><input id="system-password" name="password" type="password" autocomplete="new-password" placeholder="השאר ריק כדי לא לשנות"><button id="toggle-system-password" class="password-toggle" type="button" title="הצג סיסמה" aria-label="הצג סיסמה" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.8"/><path class="eye-slash" d="M4 4 20 20"/></svg></button></div></div>
+      <label class="field" data-connections="URL_VERSION OPENSHIFT_PODS"><span>Token</span><input name="token" type="password" autocomplete="off" placeholder="השאר ריק כדי לא לשנות"></label>
+      <label class="field span-2" data-connections="SSH_COMMAND"><span>פקודה</span><input name="command"></label>
+      <label class="field span-2" data-connections="OPENSHIFT_PODS"><span>Commands (one per line)</span><textarea name="command" class="openshift-command-textarea" rows="5" placeholder="One command per line&#10;&#10;cat /usr/src/app/package.json&#10;cat /pom.xml"></textarea></label>
+      <label class="field" data-connections="SSH_COMMAND URL_VERSION OPENSHIFT_PODS"><span>סוג Parser</span><input name="parser_type" value="PLAIN" placeholder="PLAIN / JSON:version / REGEX:(...)"></label>
+      <label class="switch-field"><span>מערכת פעילה</span><input name="is_active" type="checkbox" checked><i></i></label>
+      <label class="switch-field" data-connections="URL_VERSION OPENSHIFT_PODS"><span>אימות תעודת SSL</span><input name="ssl_verify" type="checkbox" checked><i></i></label>
+    </div>
+    <div class="modal-actions"><button type="button" class="button secondary modal-close">ביטול</button><button class="button primary" type="submit">שמור</button></div>
+  </form>
+</dialog>
+<dialog id="manual-version-dialog" class="modal manual-version-dialog">
+  <form id="manual-version-form">
+    <input id="manual-version-system-id" type="hidden">
+    <div class="modal-header">
+      <h2>עדכון גרסה ידנית</h2>
+      <button type="button" class="modal-close" aria-label="סגירה">×</button>
+    </div>
+    <label class="field">
+      <span>גרסה נוכחית</span>
+      <input id="manual-current-version" type="text" readonly>
+    </label>
+    <label class="field">
+      <span>גרסה חדשה *</span>
+      <input id="manual-new-version" name="new_version" type="text" maxlength="255" required autocomplete="off">
+    </label>
+    <label class="field">
+      <span>הערה לעדכון הגרסה (אופציונלי)</span>
+      <textarea id="manual-version-note" name="note" maxlength="1000" rows="3"></textarea>
+    </label>
+    <div class="modal-actions">
+      <button type="button" class="button secondary modal-close">ביטול</button>
+      <button class="button primary" type="submit">שמור</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}

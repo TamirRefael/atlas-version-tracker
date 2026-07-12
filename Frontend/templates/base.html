@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="he" dir="rtl" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#081b31">
+  <title>{% block title %}Atlas{% endblock %}</title>
+  <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='img/favicon.ico') }}" data-theme-favicon data-light-href="{{ url_for('static', filename='img/favicon.ico') }}" data-dark-href="{{ url_for('static', filename='img/favicon-dark.ico') }}">
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='img/favicon-32x32.png') }}" data-theme-favicon data-light-href="{{ url_for('static', filename='img/favicon-32x32.png') }}" data-dark-href="{{ url_for('static', filename='img/favicon-dark-32x32.png') }}">
+  <link rel="icon" type="image/png" sizes="16x16" href="{{ url_for('static', filename='img/favicon-16x16.png') }}" data-theme-favicon data-light-href="{{ url_for('static', filename='img/favicon-16x16.png') }}" data-dark-href="{{ url_for('static', filename='img/favicon-dark-16x16.png') }}">
+  <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='img/apple-touch-icon.png') }}">
+  <link rel="manifest" href="{{ url_for('static', filename='site.webmanifest') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/atlas.css') }}">
+  <script defer src="{{ url_for('static', filename='js/atlas.js') }}"></script>
+  {% block head %}{% endblock %}
+</head>
+<body data-page="{{ active }}" data-admin-authenticated="{{ 'true' if session.get('admin') else 'false' }}">
+  <header class="topbar">
+    <div class="brand-identity">
+      <a class="brand" href="/" aria-label="Atlas - בית">
+        <span class="theme-logo brand-mark" aria-hidden="true">
+          <img class="unit-logo-light" src="{{ url_for('static', filename='img/unit-logo-light.png') }}" alt="">
+          <img class="unit-logo-dark" src="{{ url_for('static', filename='img/unit-logo-dark.png') }}" alt="">
+        </span>
+        <span>Atlas</span>
+      </a>
+      {% if session.get("admin") %}
+      <span class="admin-identity-badge">מנהל</span>
+      {% endif %}
+    </div>
+    <button class="mobile-menu" type="button" aria-label="פתיחת תפריט" aria-expanded="false">☰</button>
+    <nav class="main-nav" aria-label="ניווט ראשי">
+      <a class="{{ 'active' if active == 'home' }}" href="/">בית</a>
+      <a class="{{ 'active' if active == 'versions' }}" href="/versions"><span class="nav-icon">▱</span> גרסאות</a>
+      <a class="{{ 'active' if active == 'processes' }}" href="/processes"><span class="nav-icon">⌘</span> תהליכים</a>
+      <a class="{{ 'active' if active == 'version_comparison' }}" href="/version-comparison"><span class="nav-icon">⇄</span> השוואת גרסאות</a>
+      <a class="{{ 'active' if active == 'history' }}" href="/history"><span class="nav-icon">◷</span> היסטוריה</a>
+      <a class="{{ 'active' if active == 'admin' }}" href="/admin"><span class="nav-icon">⚙</span> ניהול</a>
+    </nav>
+    <button id="theme-toggle" class="icon-button theme-button" type="button" aria-label="החלפת ערכת צבעים">☾</button>
+  </header>
+
+  <main class="{% block main_class %}page-shell{% endblock %}">
+    {% block content %}{% endblock %}
+  </main>
+
+  <div id="loader" class="loader-overlay" hidden>
+    <div class="spinner" role="status" aria-label="טוען"></div>
+    <span>מבצע בדיקה…</span>
+  </div>
+  <div id="global-run-pill" class="global-run-pill" role="status" aria-live="polite" hidden>
+    <button class="global-run-pill-button" type="button" title="חזרה לעמוד הבדיקה הפעילה">
+      <span class="global-run-pill-header">
+        <strong id="global-run-title">פעולה ברקע</strong>
+        <span id="global-run-percent">0%</span>
+      </span>
+      <span class="progress-track global-run-track" role="progressbar" aria-label="התקדמות פעולה ברקע" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <span id="global-run-bar" class="progress-bar"></span>
+      </span>
+      <span id="global-run-status" class="global-run-pill-status"></span>
+    </button>
+  </div>
+  <div id="toast-region" class="toast-region" aria-live="polite"></div>
+
+  <dialog id="confirm-dialog" class="modal">
+    <form method="dialog">
+      <h2>אישור פעולה</h2>
+      <p id="confirm-message">האם להמשיך?</p>
+      <div class="modal-actions">
+        <button value="cancel" class="button secondary">ביטול</button>
+        <button value="confirm" class="button danger">אישור</button>
+      </div>
+    </form>
+  </dialog>
+  {% block modals %}{% endblock %}
+  {% block scripts %}{% endblock %}
+</body>
+</html>

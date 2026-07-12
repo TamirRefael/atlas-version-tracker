@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}תהליכים | Atlas{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><h1>תהליכים</h1><p>קבוצות קבועות לבדיקת מערכות בלחיצה אחת</p></div>
+  <div class="heading-actions">
+    <button id="export-processes-excel" class="button secondary">⇩ ייצוא Excel</button>
+    <button id="export-processes-pdf" class="button secondary">⇩ ייצוא PDF</button>
+    <button id="run-selected-processes" class="button primary large">▷ בדוק גרסאות</button>
+    {% if session.get("admin") %}
+    <button id="add-process" class="button primary">＋ הוסף תהליך</button>
+    {% endif %}
+  </div>
+</div>
+<section class="panel process-controls-panel">
+  <div class="panel-toolbar">
+    <label class="search-inline">⌕ <input id="process-search" type="search" placeholder="חיפוש תהליך"></label>
+    <span id="process-count"></span>
+  </div>
+  <div class="selection-row process-selection-row">
+    <span id="process-selection-summary">לא נבחרו תהליכים</span>
+    <button id="process-select-all" class="link-button" type="button">בחר הכל</button>
+    <span class="divider">|</span>
+    <button id="process-clear-selection" class="link-button" type="button">נקה בחירה</button>
+  </div>
+</section>
+<section class="panel table-panel process-table-panel">
+  <div class="table-wrap table-scroll">
+    <table id="processes-table">
+      <thead><tr>
+        <th>בחר</th>
+        <th data-sort="process_name">שם תהליך</th>
+        <th>מערכות מקושרות</th>
+        <th>פעולות</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <div class="pagination" data-table="processes-table"></div>
+</section>
+{% endblock %}
+{% block modals %}
+<dialog id="process-dialog" class="modal wide">
+  <form id="process-form">
+    <input id="process-id" type="hidden">
+    <div class="modal-header"><h2 id="process-dialog-title">הוספת תהליך</h2><button type="button" class="modal-close" aria-label="סגירה">×</button></div>
+    <div id="process-form-error" class="modal-error" role="alert" hidden></div>
+    <label class="field"><span>שם תהליך</span><input id="process-name" required maxlength="160" placeholder="לדוגמה: בדיקת אינטגרציה"></label>
+    <fieldset class="multi-picker">
+      <legend>מערכות מקושרות</legend>
+      <label class="search-inline">⌕ <input id="process-system-search" type="search" placeholder="חיפוש מערכת"></label>
+      <div id="process-system-options" class="check-options"></div>
+    </fieldset>
+    <div class="modal-actions"><button type="button" class="button secondary modal-close">ביטול</button><button class="button primary" type="submit">שמור</button></div>
+  </form>
+</dialog>
+{% endblock %}

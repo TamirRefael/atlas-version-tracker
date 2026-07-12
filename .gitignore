@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+instance/*.db
+instance/*.db-wal
+instance/*.db-shm
+instance/backups/
+instance/*.log
+instance/*.log.*
+instance/demo_pod_results.json
+Backend/exports/*
+!Backend/exports/.gitkeep
+wheelhouse/
+*.xlsx
+*.pdf
+.claude/

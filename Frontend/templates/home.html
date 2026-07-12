@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Atlas{% endblock %}
+{% block main_class %}home-page{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="hero-background" aria-hidden="true">
+    <img class="home-background-light" src="{{ url_for('static', filename='assets/home_background_light.png') }}?v=20260702-1622" alt="">
+    <img class="home-background-dark" src="{{ url_for('static', filename='assets/home_background_dark.png') }}?v=20260702-1623" alt="">
+  </div>
+  <div class="hero-content">
+    <div class="hero-logo">
+      <span class="theme-logo hero-unit-logo" aria-hidden="true">
+        <img class="unit-logo-light" src="{{ url_for('static', filename='img/unit-logo-light.png') }}" alt="">
+        <img class="unit-logo-dark" src="{{ url_for('static', filename='img/unit-logo-dark.png') }}" alt="">
+      </span>
+      <h1>Atlas</h1>
+    </div>
+    <p class="hero-subtitle">מערכת לניהול ובקרת גרסאות מערכות</p>
+    <div class="stats-grid">
+      <article class="stat-card">
+        <span class="stat-icon blue">▱</span>
+        <span><small>סך מערכות</small><strong>{{ stats.systems }}</strong></span>
+      </article>
+      <article class="stat-card">
+        <span class="stat-icon cyan">⌘</span>
+        <span><small>סך תהליכים</small><strong>{{ stats.processes }}</strong></span>
+      </article>
+      <article class="stat-card">
+        <span class="stat-icon green">◷</span>
+        <span><small>זמן בדיקה אחרון</small><strong class="date-value">{{ stats.last_check_label or 'טרם בוצעה בדיקה' }}</strong></span>
+      </article>
+    </div>
+  </div>
+</section>
+{% endblock %}
