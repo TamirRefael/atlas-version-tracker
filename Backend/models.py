@@ -40,7 +40,6 @@ class System(Base, TimestampMixin):
     ssl_verify: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     command: Mapped[str | None] = mapped_column(Text, nullable=True)
     parser_type: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    script_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     manual_version: Mapped[str | None] = mapped_column(String(255), nullable=True)
     latest_version: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -84,7 +83,6 @@ class System(Base, TimestampMixin):
             "ssl_verify": self.ssl_verify,
             "command": self.command,
             "parser_type": self.parser_type,
-            "script_path": self.script_path,
             "description": self.description,
             "manual_version": self.manual_version,
             "latest_version": (

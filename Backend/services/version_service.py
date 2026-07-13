@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from threading import Lock
 from time import perf_counter
 
 from Backend.models import Process, VersionCheckRun
@@ -9,15 +10,30 @@ from Backend.services.local_folder_service import LocalFolderService
 from Backend.services.manual_version_service import ManualVersionService
 from Backend.services.openshift_service import OpenShiftService
 from Backend.services.pod_result_service import PodResultService
-from Backend.services.result import CheckResult
+from Backend.services.result import CheckResult, SUCCESS_STATUSES
 from Backend.services.timezone_service import utc_now
 from Backend.services.secret_service import SecretService
 from Backend.services.ssh_service import SSHService
 from Backend.services.system_config import SystemConfig
 from Backend.services.url_service import URLService
+from Backend.services.version_cache_service import VersionCacheService
 
 
 logger = logging.getLogger("atlas.checks")
+
+# Serializes checks of the same system across threads (user-driven runs vs
+# the auto-check scheduler), so both cannot record history against the same
+# "previous" state and duplicate change events.
+_system_locks: dict[int, Lock] = {}
+_locks_registry_lock = Lock()
+
+
+def _lock_for_system(system_id: int) -> Lock:
+    with _locks_registry_lock:
+        lock = _system_locks.get(system_id)
+        if lock is None:
+            lock = _system_locks[system_id] = Lock()
+        return lock
 
 
 class VersionService:
@@ -43,23 +59,37 @@ class VersionService:
         pod_selections: dict[int, list[str] | None] | None = None,
     ) -> list[dict]:
         run = self.start_run(process_id, initiated_by, notes)
-        results = [
-            self.check_system(
-                system,
-                execution_id=run.id,
-                process_id=process_id,
-                selected_pods=(
-                    pod_selections.get(system.id)
-                    if pod_selections is not None
-                    else PodResultService.selected_for_process(
-                        self.session,
-                        process_id,
-                        system.id,
-                    )
-                ) if system.connection_type == "OPENSHIFT_PODS" else None,
-            )
-            for system in systems
-        ]
+        results: list[dict] = []
+        try:
+            for system in systems:
+                results.append(self.check_system(
+                    system,
+                    execution_id=run.id,
+                    process_id=process_id,
+                    selected_pods=(
+                        pod_selections.get(system.id)
+                        if pod_selections is not None
+                        else PodResultService.selected_for_process(
+                            self.session,
+                            process_id,
+                            system.id,
+                        )
+                    ) if system.connection_type == "OPENSHIFT_PODS" else None,
+                ))
+        except Exception:
+            # Provider errors are handled inside check_system; reaching here
+            # means a DB-level failure. Finalize the run as partial instead
+            # of leaving it "running" forever.
+            try:
+                self.session.rollback()
+                self.finish_run(
+                    run.id,
+                    [result["status"] for result in results],
+                    total=len(systems),
+                )
+            except Exception:
+                logger.exception("סגירת הרצה %d לאחר כשל נכשלה", run.id)
+            raise
         self.finish_run(
             run.id,
             [result["status"] for result in results],
@@ -93,32 +123,39 @@ class VersionService:
         allow_inactive: bool = False,
     ) -> dict:
         if not system.is_active and not allow_inactive:
-            is_openshift = system.connection_type == "OPENSHIFT_PODS"
-            return {
-                **system.to_dict(),
+            # Same stored-values payload the cache service builds, with the
+            # skip-specific fields overridden.
+            payload = VersionCacheService.stored_results(
+                [system], self.session
+            )[0]
+            payload.update({
                 "status": "not_checked",
-                "version": None if is_openshift else system.latest_version,
-                "versions": [] if is_openshift else [
-                    version.strip()
-                    for version in (system.latest_version or "").split(" | ")
-                    if version.strip()
-                ],
-                "pod_results": (
-                    PodResultService.list_for_system(self.session, system.id)
-                    if is_openshift
-                    else []
-                ),
                 "message": "מערכת לא פעילה",
-                "raw_output": "",
-                "previous_version": (
-                    None if is_openshift else system.latest_version
-                ),
                 "is_changed": False,
-                "duration_ms": 0,
-                "execution_id": execution_id,
                 "cached": False,
-            }
+                "execution_id": execution_id,
+            })
+            return payload
 
+        # Serialize per system so a user-driven check and the auto-check
+        # scheduler cannot interleave on the same "previous" state.
+        with _lock_for_system(system.id):
+            return self._check_system_locked(
+                system,
+                execution_id,
+                process_id,
+                selected_pods,
+                message_override,
+            )
+
+    def _check_system_locked(
+        self,
+        system,
+        execution_id: int,
+        process_id: int | None,
+        selected_pods: list[str] | None,
+        message_override: str | None,
+    ) -> dict:
         started = perf_counter()
         provider = self.services.get(system.connection_type)
         if provider is None:
@@ -173,6 +210,21 @@ class VersionService:
                     result.pod_results,
                     replace_all=selected_pods is None,
                 )
+                # Replace the raw provider dicts with the stored states so
+                # the live payload carries per-pod is_changed flags — the UI
+                # and exports read them from the response.
+                stored_by_name = {
+                    pod["name"]: pod
+                    for pod in PodResultService.list_for_system(
+                        self.session, system.id
+                    )
+                }
+                result.pod_results = [
+                    stored_by_name.get(
+                        str(pod.get("name", "")).strip(), pod
+                    )
+                    for pod in result.pod_results
+                ]
         history = HistoryService.record(
             self.session,
             system,
@@ -180,12 +232,11 @@ class VersionService:
             execution_id=execution_id,
             duration_ms=duration_ms,
             process_id=process_id,
-            is_changed_override=pod_changed if is_openshift else None,
             previous_pod_versions=previous_pod_versions,
         )
         if is_openshift:
             system.latest_version = None
-        elif result.status in {"success", "sa"}:
+        elif result.status in SUCCESS_STATUSES:
             system.latest_version = result.version
         system.last_status = result.status
         system.last_checked_at = utc_now()
@@ -195,13 +246,13 @@ class VersionService:
             result,
             execution_id,
             duration_ms,
-            previous_version=history.previous_version,
-            is_changed=history.is_changed,
-            pod_results=(
-                result.pod_results
-                if is_openshift
-                else result.pod_results
+            previous_version=(
+                None if is_openshift else history.previous_version
             ),
+            # An OpenShift check changed when *any* pod changed — not when
+            # the first recorded pod happened to change.
+            is_changed=pod_changed if is_openshift else history.is_changed,
+            pod_results=result.pod_results,
         )
 
     def finish_run(
@@ -218,7 +269,7 @@ class VersionService:
         if len(statuses) < total:
             run.status = "partial"
         elif statuses and all(
-            status in {"success", "sa"} for status in statuses
+            status in SUCCESS_STATUSES for status in statuses
         ):
             run.status = "success"
         elif statuses and all(status == "failed" for status in statuses):
@@ -287,7 +338,6 @@ class VersionService:
             token=self.secret_service.decrypt(system.token),
             command=system.command,
             parser_type=system.parser_type,
-            script_path=system.script_path,
             description=system.description,
             manual_version=system.manual_version,
             ssl_verify=system.ssl_verify,

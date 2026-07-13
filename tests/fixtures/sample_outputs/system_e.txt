@@ -1,6 +1,0 @@
-fac1: 17.3.0
-fac2: Error - HTTPSConnectionPool(host='lapid-fac2.apps.oscp-rak.mandas.iaf', port=443): Max retries exceeded
-l08: 17.1.0
-dep: 20.18.0
-bluetorch: 19.68.9
-Process finished with exit code 0

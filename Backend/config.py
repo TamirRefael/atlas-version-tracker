@@ -46,10 +46,8 @@ class Config:
     ADMIN_PASSWORD = os.environ.get("ATLAS_ADMIN_PASSWORD", "").strip()
     ENCRYPTION_KEY = os.environ.get("ATLAS_ENCRYPTION_KEY", "").strip()
     DATABASE_PATH = Path(os.environ.get("ATLAS_DATABASE_PATH", BASE_DIR / "instance" / "app.db"))
-    SCRIPTS_DIR = Path(os.environ.get("ATLAS_SCRIPTS_DIR", BASE_DIR / "Backend" / "scripts"))
     EXPORTS_DIR = Path(os.environ.get("ATLAS_EXPORTS_DIR", BASE_DIR / "Backend" / "exports"))
     REQUEST_TIMEOUT = env_int("ATLAS_REQUEST_TIMEOUT", "15")
-    SCRIPT_TIMEOUT = env_int("ATLAS_SCRIPT_TIMEOUT", "60")
     CHECK_CACHE_SECONDS = env_int("ATLAS_CHECK_CACHE_SECONDS", "20")
     # ברירת המחדל תואמת את סקריפטי הבדיקה המקוריים (AutoAddPolicy):
     # חיבור SSH ראשון לשרת לא מוכר מתקבל אוטומטית. ניתן להקשיח עם true.

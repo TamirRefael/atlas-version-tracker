@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from Backend.models import VersionHistory
+from Backend.services.result import SUCCESS_STATUSES
 
 
 class HistoryService:
@@ -20,7 +21,6 @@ class HistoryService:
         execution_id: int,
         duration_ms: int,
         process_id=None,
-        is_changed_override: bool | None = None,
         previous_pod_versions: dict[str, str | None] | None = None,
     ) -> VersionHistory:
         is_openshift = system.connection_type == "OPENSHIFT_PODS"
@@ -37,11 +37,16 @@ class HistoryService:
                     else None
                 )
                 previous = previous_pod_versions.get(pod_name)
-                changed = (
-                    previous is not None
-                    and new_version is not None
-                    and previous != new_version
-                )
+                # Pod dicts that already passed through the stored state
+                # carry the authoritative is_changed; recompute otherwise.
+                changed = pod.get("is_changed")
+                if changed is None:
+                    changed = (
+                        previous is not None
+                        and new_version is not None
+                        and previous != new_version
+                    )
+                changed = bool(changed)
                 history = VersionHistory(
                     system_id=system.id,
                     process_id=process_id,
@@ -64,14 +69,10 @@ class HistoryService:
 
         previous = None if is_openshift else system.latest_version
         changed = (
-            is_changed_override
-            if is_changed_override is not None
-            else (
-                result.status in {"success", "sa"}
-                and previous is not None
-                and result.version is not None
-                and previous != result.version
-            )
+            result.status in SUCCESS_STATUSES
+            and previous is not None
+            and result.version is not None
+            and previous != result.version
         )
         history = VersionHistory(
             system_id=system.id,

@@ -23,7 +23,6 @@ from Backend.models import System, VersionCheckRun, VersionHistory
 from Backend.services.export_service import ExportService, HISTORY_HEADERS, VERSION_HEADERS
 from Backend.services.openshift_service import OpenShiftService
 from Backend.services.result import CheckResult
-from Backend.services.script_runner_service import ScriptRunnerService
 from tools.seed_demo_data import load_demo_pod_results, seed_demo_data
 
 
@@ -55,7 +54,6 @@ class AtlasTestCase(unittest.TestCase):
             ENCRYPTION_KEY = TEST_ENCRYPTION_KEY
             CHECK_CACHE_SECONDS = 20
             DATABASE_PATH = root / "test.db"
-            SCRIPTS_DIR = root / "scripts"
             EXPORTS_DIR = root / "exports"
 
         self.app = create_app(TestConfig)
@@ -405,8 +403,10 @@ class AtlasTestCase(unittest.TestCase):
                 "עבור OpenShift חובה",
             ),
             (
+                # The EXTERNAL_SCRIPT connection type was retired and must
+                # be rejected as an unknown type.
                 self.base_payload("SCRIPT", "EXTERNAL_SCRIPT"),
-                "עבור סקריפט חיצוני חובה",
+                "סוג ההתחברות אינו חוקי",
             ),
             (
                 self.base_payload("MANUAL", "MANUAL_VERSION"),
@@ -417,10 +417,7 @@ class AtlasTestCase(unittest.TestCase):
             with self.subTest(connection_type=payload["connection_type"]):
                 response = self.client.post("/api/systems", json=payload)
                 self.assertEqual(response.status_code, 400)
-                if payload["connection_type"] == "EXTERNAL_SCRIPT":
-                    self.assertNotIn("script_path", response.get_json()["error"])
-                else:
-                    self.assertIn(expected_message, response.get_json()["error"])
+                self.assertIn(expected_message, response.get_json()["error"])
 
         valid_cases = (
             {
@@ -445,31 +442,22 @@ class AtlasTestCase(unittest.TestCase):
                 "token": "secret-token",
             },
             {
-                **self.base_payload("סקריפט תקין", "EXTERNAL_SCRIPT"),
-                "script_path": "SystemA.py",
-            },
-            {
                 **self.base_payload("ידני תקין", "MANUAL_VERSION"),
                 "manual_version": "4.2.0",
             },
         )
         for payload in valid_cases:
             with self.subTest(connection_type=payload["connection_type"]):
-                expected_status = (
-                    400
-                    if payload["connection_type"] == "EXTERNAL_SCRIPT"
-                    else 201
-                )
                 self.assertEqual(
                     self.client.post("/api/systems", json=payload).status_code,
-                    expected_status,
+                    201,
                 )
 
     def test_optional_system_columns_are_nullable(self):
         optional_columns = {
             "host", "url", "local_path", "namespace", "username", "password",
             "token", "command", "parser_type", "latest_version",
-            "last_checked_at", "script_path", "description",
+            "last_checked_at", "description",
             "manual_version",
         }
         with database.engine.connect() as connection:
@@ -792,9 +780,6 @@ class AtlasTestCase(unittest.TestCase):
             patch(
                 "Backend.services.openshift_service.OpenShiftService.check"
             ) as openshift_check,
-            patch(
-                "Backend.services.script_runner_service.ScriptRunnerService.check"
-            ) as script_check,
         ):
             checked = self.client.post(
                 "/api/checks",
@@ -803,7 +788,6 @@ class AtlasTestCase(unittest.TestCase):
             ssh_check.assert_not_called()
             url_check.assert_not_called()
             openshift_check.assert_not_called()
-            script_check.assert_not_called()
         self.assertEqual(checked.status_code, 200)
         checked_row = checked.get_json()[0]
         self.assertEqual(checked_row["status"], "sa")
@@ -2790,18 +2774,6 @@ class AtlasTestCase(unittest.TestCase):
 
     def test_pdf_hebrew_is_converted_to_visual_rtl_order(self):
         self.assertEqual(ExportService._rtl_text("שם תהליך"), "ךילהת םש")
-
-    def test_script_runner_extracts_last_valid_json_with_logs(self):
-        stdout = (
-            "starting check\n"
-            '{"status":"success","system":"Old","version":"1.0"}\n'
-            "more logs\n"
-            '{"status":"success","system":"New","version":"2.0"}\n'
-            "finished"
-        )
-        payload = ScriptRunnerService._extract_result(stdout)
-        self.assertEqual(payload["system"], "New")
-        self.assertEqual(payload["version"], "2.0")
 
     def test_admin_login_rate_limit_and_missing_configuration(self):
         for _attempt in range(4):

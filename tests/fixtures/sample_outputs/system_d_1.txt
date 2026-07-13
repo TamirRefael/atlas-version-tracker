@@ -1,8 +1,0 @@
-trying to connect...
-Connection successfuly
-
-VERSION OUTPUT:
-ErezConnLayer-v2.7.5
-
-Connection closed
-Process finished with exit code 0

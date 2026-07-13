@@ -14,7 +14,7 @@ from Backend.services.pod_result_service import PodResultService
 SYSTEM_FIELDS = {
     "system_name", "subsystem_name", "connection_type", "host", "port", "url", "local_path",
     "namespace", "username", "password", "token", "command", "parser_type", "ssl_verify",
-    "script_path", "description", "manual_version", "is_active",
+    "description", "manual_version", "is_active",
 }
 CONNECTION_TYPES = {
     "SSH_COMMAND", "URL_VERSION", "LOCAL_FOLDER_VERSION", "OPENSHIFT_PODS",
@@ -25,7 +25,7 @@ CONNECTION_TYPES = {
 FIELD_MAX_LENGTHS = {
     "system_name": 120, "subsystem_name": 120, "connection_type": 40,
     "host": 255, "url": 500, "local_path": 500, "namespace": 120,
-    "username": 120, "parser_type": 80, "script_path": 500,
+    "username": 120, "parser_type": 80,
     "manual_version": 255, "description": 4000, "command": 4000,
     "password": 4000, "token": 4000,
 }
@@ -152,7 +152,7 @@ def normalize_connection_fields(data: dict) -> None:
         return
     connection_fields = {
         "host", "url", "local_path", "namespace", "username", "password",
-        "token", "command", "parser_type", "script_path", "manual_version",
+        "token", "command", "parser_type", "manual_version",
     }
     for field in connection_fields - relevant:
         data[field] = None

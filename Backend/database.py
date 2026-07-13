@@ -1,8 +1,16 @@
 from __future__ import annotations
 
+import logging
+from pathlib import Path
+
 from flask import Flask, g
 from sqlalchemy import create_engine, event, inspect, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, scoped_session, sessionmaker
+
+logger = logging.getLogger("atlas.database")
+
+MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 
 
 class Base(DeclarativeBase):
@@ -40,8 +48,9 @@ def init_database(app: Flask) -> None:
 
     from Backend import models  # noqa: F401
 
+    fresh_database = "systems" not in set(inspect(engine).get_table_names())
     Base.metadata.create_all(bind=engine)
-    apply_compatible_schema_updates()
+    apply_migrations(fresh_database)
     validate_database_schema()
     close_orphaned_runs()
     app.teardown_appcontext(close_session)
@@ -58,7 +67,7 @@ def validate_database_schema() -> None:
     }
     required_columns = {
         "systems": {
-            "script_path", "description", "manual_version", "port", "ssl_verify",
+            "description", "manual_version", "port", "ssl_verify",
         },
         "processes": {"description", "is_active", "last_run_at"},
         "process_systems": {"display_order"},
@@ -140,35 +149,91 @@ def close_orphaned_runs() -> None:
         SessionLocal.remove()
 
 
-def apply_compatible_schema_updates() -> None:
+def apply_migrations(fresh_database: bool) -> None:
+    """Apply pending migrations/*.sql in filename order.
+
+    Applied migrations are tracked in schema_migrations, so upgrading a
+    production database is: replace the code, start the app. A freshly
+    created database already has the final schema from create_all, so its
+    migrations are only stamped as applied, never executed.
+    """
     if engine is None:
         return
-    inspector = inspect(engine)
-    tables = set(inspector.get_table_names())
-    if "systems" in tables:
-        system_columns = {
-            column["name"]
-            for column in inspector.get_columns("systems")
-        }
-        if "manual_version" not in system_columns:
-            with engine.begin() as connection:
-                connection.execute(
-                    text(
-                        "ALTER TABLE systems "
-                        "ADD COLUMN manual_version VARCHAR(255)"
-                    )
-                )
-    if "version_history" not in tables:
-        return
-    history_columns = {
-        column["name"]
-        for column in inspect(engine).get_columns("version_history")
-    }
-    if "pod_name" not in history_columns:
-        with engine.begin() as connection:
-            connection.execute(
-                text("ALTER TABLE version_history ADD COLUMN pod_name VARCHAR(255)")
+    migration_files = (
+        sorted(MIGRATIONS_DIR.glob("*.sql"))
+        if MIGRATIONS_DIR.is_dir()
+        else []
+    )
+    with engine.begin() as connection:
+        connection.execute(text(
+            "CREATE TABLE IF NOT EXISTS schema_migrations ("
+            "filename VARCHAR(255) PRIMARY KEY, "
+            "applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+        ))
+        applied = {
+            row[0]
+            for row in connection.execute(
+                text("SELECT filename FROM schema_migrations")
             )
+        }
+        pending = [
+            path for path in migration_files if path.name not in applied
+        ]
+        if fresh_database:
+            # create_all already produced the final schema; stamp everything
+            # in this transaction without executing any migration.
+            for path in pending:
+                _mark_migration_applied(connection, path.name)
+            return
+    if not pending:
+        return
+    for path in pending:
+        try:
+            with engine.begin() as connection:
+                for statement in _split_sql_statements(
+                    path.read_text(encoding="utf-8")
+                ):
+                    connection.execute(text(statement))
+                _mark_migration_applied(connection, path.name)
+            logger.info("הוחל עדכון סכמה: %s", path.name)
+        except OperationalError as exc:
+            message = str(exc).lower()
+            # A database whose schema already matches (column added by an
+            # older ad-hoc updater or a manual run) is converged, not broken.
+            if "duplicate column" in message or "already exists" in message:
+                with engine.begin() as connection:
+                    _mark_migration_applied(connection, path.name)
+                logger.info("עדכון הסכמה %s כבר הוחל בעבר", path.name)
+            else:
+                raise
+
+
+def _mark_migration_applied(connection, filename: str) -> None:
+    connection.execute(
+        text(
+            "INSERT OR IGNORE INTO schema_migrations (filename) "
+            "VALUES (:filename)"
+        ),
+        {"filename": filename},
+    )
+
+
+def _split_sql_statements(sql: str) -> list[str]:
+    """Split a migration file into executable statements.
+
+    Good enough for the additive statements used here (no triggers or
+    string literals containing semicolons).
+    """
+    statements = []
+    for chunk in sql.split(";"):
+        lines = [
+            line
+            for line in chunk.splitlines()
+            if line.strip() and not line.strip().startswith("--")
+        ]
+        if lines:
+            statements.append("\n".join(lines))
+    return statements
 
 
 def get_session():

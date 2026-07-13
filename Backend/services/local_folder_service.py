@@ -32,7 +32,14 @@ class LocalFolderService:
 
     @staticmethod
     def _version_key(value: str) -> tuple:
-        return tuple(
-            (0, int(part)) if part.isdigit() else (1, part.lower())
-            for part in re.split(r"[.\-+_]", value)
-        )
+        # Numeric parts rank above the end-of-version marker (1, 0, "") and
+        # pre-release suffixes rank below it, so "1.2.0" > "1.2.0-rc1"
+        # while "1.2.0.1" > "1.2.0".
+        parts: list[tuple] = []
+        for part in re.split(r"[.\-+_]", value):
+            if part.isdigit():
+                parts.append((2, int(part), ""))
+            else:
+                parts.append((0, 0, part.lower()))
+        parts.append((1, 0, ""))
+        return tuple(parts)

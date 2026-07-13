@@ -1,2 +1,0 @@
-Galaxy Version: 23.46.7
-Process finished with exit code 0

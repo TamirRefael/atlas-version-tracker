@@ -19,7 +19,6 @@ class SystemConfig:
     token: str | None
     command: str | None
     parser_type: str | None
-    script_path: str | None
     description: str | None
     manual_version: str | None
     ssl_verify: bool
