@@ -307,6 +307,25 @@ def pod_count_map(
     return counts
 
 
+def run_start_payload(db, run, systems, pod_selections) -> dict:
+    """The response body every run-start endpoint returns to the client."""
+    pod_counts = pod_count_map(db, systems, pod_selections)
+    return {
+        "run_id": run.id,
+        "process_id": run.process_id,
+        "total": len(systems),
+        "systems": [
+            {
+                "id": system.id,
+                "system_name": system.system_name,
+                "subsystem_name": system.subsystem_name,
+                "pod_count": pod_counts[system.id],
+            }
+            for system in systems
+        ],
+    }
+
+
 def normalize_system_ids(ids) -> list[int] | None:
     try:
         return list(dict.fromkeys(int(value) for value in ids))

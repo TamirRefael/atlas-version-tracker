@@ -10,6 +10,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from sqlalchemy import select
 
 from Backend.models import System
+from Backend.services.comparison_rows import comparison_row
 from Backend.services.export_service import VERSION_HEADERS
 from Backend.services.pod_result_service import PodResultService
 from Backend.services.timezone_service import ISRAEL_TZ, utc_iso
@@ -291,22 +292,22 @@ class VersionImportComparisonService:
         else:
             change = "changed"
             details = "ההשוואה לקובץ המיובא בוצעה בהצלחה"
-        return {
-            "system_id": system_id,
-            "system_name": imported["system_name"],
-            "subsystem_name": imported["subsystem_name"],
-            "pod_name": imported["pod_name"],
-            "current_version": current_version,
-            "current_checked_at": current_checked_at,
-            "historical_version": historical_version,
-            "historical_checked_at": imported["checked_at"],
-            "selected_date": "",
-            "change": change,
-            "details": details,
-            "current_status": current_status,
-            "historical_status": None,
-            "historical_match": "imported",
-        }
+        return comparison_row(
+            system_id=system_id,
+            system_name=imported["system_name"],
+            subsystem_name=imported["subsystem_name"],
+            pod_name=imported["pod_name"],
+            current_version=current_version,
+            current_checked_at=current_checked_at,
+            historical_version=historical_version,
+            historical_checked_at=imported["checked_at"],
+            selected_date="",
+            change=change,
+            details=details,
+            current_status=current_status,
+            historical_status=None,
+            historical_match="imported",
+        )
 
     @staticmethod
     def _check_time(value) -> str | None:

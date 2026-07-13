@@ -6,7 +6,12 @@ from sqlalchemy import select
 from Backend.database import get_session
 from Backend.models import System, VersionHistory
 from Backend.routes.blueprint import api_bp
-from Backend.routes.utils import get_systems, pod_count_map
+from Backend.routes.checks import CHECKS_BUSY_ERROR
+from Backend.routes.utils import get_systems, run_start_payload
+from Backend.services.comparison_rows import (
+    first_non_empty_version,
+    normalize_ids,
+)
 from Backend.services.pod_result_service import PodResultService
 from Backend.services.timezone_service import utc_iso
 from Backend.services.version_comparison_service import VersionComparisonService
@@ -37,7 +42,7 @@ def _comparison_scope(db, data: dict, entities: list[dict]):
             pod_selections[system.id].append(pod_name)
 
     process_ids = (
-        VersionComparisonService._normalize_ids(
+        normalize_ids(
             data.get("processIds") or data.get("process_ids") or []
         )
         if data.get("mode") == "processes"
@@ -52,6 +57,9 @@ def version_comparison():
     db = get_session()
     data = request.get_json(silent=True) or {}
     comparison_service = VersionComparisonService(db)
+    limiter = current_app.extensions["check_concurrency_limiter"]
+    if not limiter.try_acquire():
+        return jsonify({"error": CHECKS_BUSY_ERROR}), 429
     try:
         _selected_date, entities = comparison_service.resolve(data)
         systems, systems_by_id, pod_selections, process_id = _comparison_scope(
@@ -86,6 +94,8 @@ def version_comparison():
         )
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+    finally:
+        limiter.release()
     return jsonify(rows)
 
 
@@ -190,14 +200,13 @@ def _first_comparison_version(*sources) -> str | None:
     fields = ("current_version", "new_version", "version", "latest_version")
     for source in sources:
         values = (
-            (source.get(field) for field in fields)
+            [source.get(field) for field in fields]
             if isinstance(source, dict)
-            else (source,)
+            else [source]
         )
-        for value in values:
-            if VersionComparisonService._is_empty_version(value):
-                continue
-            return str(value).strip()
+        found = first_non_empty_version(*values)
+        if found is not None:
+            return found
     return None
 
 
@@ -240,30 +249,19 @@ def start_version_comparison_run():
         kind="comparison",
         context={"payload": data},
     )
-    pod_counts = pod_count_map(db, systems, pod_selections)
-    return jsonify({
-        "run_id": run.id,
-        "total": len(systems),
-        "systems": [
-            {
-                "id": system.id,
-                "system_name": system.system_name,
-                "subsystem_name": system.subsystem_name,
-                "pod_count": pod_counts[system.id],
-            }
-            for system in systems
-        ],
-    }), 201
+    return jsonify(run_start_payload(db, run, systems, pod_selections)), 201
 
 
 @api_bp.post("/version-comparison/runs/<int:run_id>/finish")
 def finish_version_comparison_run(run_id: int):
     coordinator = current_app.extensions["check_run_coordinator"]
-    state = coordinator.get(run_id)
-    if state is None or state.kind != "comparison":
+    snap = coordinator.snapshot(run_id)
+    if snap is None or snap["kind"] != "comparison":
         return jsonify({"error": "הרצת ההשוואה אינה פעילה"}), 404
+    if snap["in_progress"]:
+        return jsonify({"error": "יש בדיקות שעדיין רצות בהרצה זו"}), 409
     db = get_session()
-    data = state.context.get("payload") or {}
+    data = snap["context"].get("payload") or {}
     comparison_service = VersionComparisonService(db)
     try:
         _selected_date, entities = comparison_service.resolve(data)
@@ -275,8 +273,8 @@ def finish_version_comparison_run(run_id: int):
         }
         run = VersionService(db, current_app.config).finish_run(
             run_id,
-            list(state.completed.values()),
-            total=len(state.system_ids),
+            list(snap["completed"].values()),
+            total=len(snap["system_ids"]),
         )
         overrides = _overrides_from_run(
             db, systems_by_id, entities, execution_id=run_id
@@ -292,8 +290,8 @@ def finish_version_comparison_run(run_id: int):
     return jsonify({
         "run": run.to_dict() if run else None,
         "rows": rows,
-        "completed": len(state.completed),
-        "total": len(state.system_ids),
+        "completed": len(snap["completed"]),
+        "total": len(snap["system_ids"]),
     })
 
 
@@ -417,43 +415,32 @@ def start_import_comparison_run():
         kind="comparison_import",
         context={"imported_rows": imported_rows},
     )
-    pod_counts = pod_count_map(db, systems, pod_selections)
-    return jsonify({
-        "run_id": run.id,
-        "total": len(systems),
-        "systems": [
-            {
-                "id": system.id,
-                "system_name": system.system_name,
-                "subsystem_name": system.subsystem_name,
-                "pod_count": pod_counts[system.id],
-            }
-            for system in systems
-        ],
-    }), 201
+    return jsonify(run_start_payload(db, run, systems, pod_selections)), 201
 
 
 @api_bp.post("/version-comparison/import/runs/<int:run_id>/finish")
 def finish_import_comparison_run(run_id: int):
     coordinator = current_app.extensions["check_run_coordinator"]
-    state = coordinator.get(run_id)
-    if state is None or state.kind != "comparison_import":
+    snap = coordinator.snapshot(run_id)
+    if snap is None or snap["kind"] != "comparison_import":
         return jsonify({"error": "הרצת ההשוואה אינה פעילה"}), 404
+    if snap["in_progress"]:
+        return jsonify({"error": "יש בדיקות שעדיין רצות בהרצה זו"}), 409
     db = get_session()
     run = VersionService(db, current_app.config).finish_run(
         run_id,
-        list(state.completed.values()),
-        total=len(state.system_ids),
+        list(snap["completed"].values()),
+        total=len(snap["system_ids"]),
     )
     rows = VersionImportComparisonService(db).compare_rows(
-        state.context.get("imported_rows") or []
+        snap["context"].get("imported_rows") or []
     )
     coordinator.pop(run_id)
     return jsonify({
         "run": run.to_dict() if run else None,
         "rows": rows,
-        "completed": len(state.completed),
-        "total": len(state.system_ids),
+        "completed": len(snap["completed"]),
+        "total": len(snap["system_ids"]),
     })
 
 
@@ -461,6 +448,9 @@ def finish_import_comparison_run(run_id: int):
 def import_version_comparison():
     db = get_session()
     import_service = VersionImportComparisonService(db)
+    limiter = current_app.extensions["check_concurrency_limiter"]
+    if not limiter.try_acquire():
+        return jsonify({"error": CHECKS_BUSY_ERROR}), 429
     try:
         imported_rows = import_service.parse_upload(request.files.get("file"))
         systems, pod_selections = import_service.checkable_systems(
@@ -478,4 +468,6 @@ def import_version_comparison():
         rows = import_service.compare_rows(imported_rows)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+    finally:
+        limiter.release()
     return jsonify(rows)

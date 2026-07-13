@@ -5,6 +5,12 @@ from datetime import date, datetime, time, timezone
 from sqlalchemy import and_, select
 
 from Backend.models import Process, System, VersionHistory
+from Backend.services.comparison_rows import (
+    comparison_row,
+    first_non_empty_version,
+    is_empty_version,
+    normalize_ids,
+)
 from Backend.services.pod_result_service import PodResultService
 from Backend.services.timezone_service import ISRAEL_TZ, utc_iso, utc_now
 
@@ -58,7 +64,7 @@ class VersionComparisonService:
         return selected_date, self._dedupe_entities(entities)
 
     def _entities_from_system_payload(self, payload: dict) -> list[dict]:
-        system_ids = self._normalize_ids(
+        system_ids = normalize_ids(
             payload.get("system_ids") or payload.get("systems") or []
         )
         pod_selections = payload.get("pod_selections") or {}
@@ -71,7 +77,11 @@ class VersionComparisonService:
             if not system or not system.is_active:
                 continue
             if system.connection_type == "OPENSHIFT_PODS":
-                names = pod_selections.get(str(system.id)) or pod_selections.get(system.id)
+                # An explicit empty selection ([]) means "no pods" and must
+                # not fall through to "all pods".
+                names = pod_selections.get(str(system.id))
+                if names is None:
+                    names = pod_selections.get(system.id)
                 if names is None:
                     names = [
                         pod["name"]
@@ -85,7 +95,7 @@ class VersionComparisonService:
         return entities
 
     def _entities_from_process_payload(self, payload: dict) -> list[dict]:
-        process_ids = self._normalize_ids(
+        process_ids = normalize_ids(
             payload.get("processIds") or payload.get("process_ids") or []
         )
         if not process_ids:
@@ -201,22 +211,24 @@ class VersionComparisonService:
                 if historical_match == "previous"
                 else self.SUCCESS_DETAILS
             )
-        return {
-            "system_id": entity["system_id"],
-            "system_name": entity["system_name"],
-            "subsystem_name": entity["subsystem_name"],
-            "pod_name": entity.get("pod_name") or "",
-            "current_version": current_version,
-            "current_checked_at": entity.get("current_checked_at"),
-            "historical_version": historical_version,
-            "historical_checked_at": utc_iso(historical.checked_at) if historical else None,
-            "selected_date": selected_date.isoformat(),
-            "change": change,
-            "details": details,
-            "current_status": entity.get("current_status"),
-            "historical_status": historical.status if historical else None,
-            "historical_match": historical_match,
-        }
+        return comparison_row(
+            system_id=entity["system_id"],
+            system_name=entity["system_name"],
+            subsystem_name=entity["subsystem_name"],
+            pod_name=entity.get("pod_name") or "",
+            current_version=current_version,
+            current_checked_at=entity.get("current_checked_at"),
+            historical_version=historical_version,
+            historical_checked_at=(
+                utc_iso(historical.checked_at) if historical else None
+            ),
+            selected_date=selected_date.isoformat(),
+            change=change,
+            details=details,
+            current_status=entity.get("current_status"),
+            historical_status=historical.status if historical else None,
+            historical_match=historical_match,
+        )
 
     def _historical_row(
         self,
@@ -268,29 +280,14 @@ class VersionComparisonService:
         )
         return (previous, "previous") if previous else (None, "none")
 
-    @classmethod
-    def _history_version(cls, historical: VersionHistory | None) -> str | None:
+    @staticmethod
+    def _history_version(historical: VersionHistory | None) -> str | None:
         if historical is None:
             return None
-        return cls._first_non_empty(
+        return first_non_empty_version(
             historical.new_version,
             historical.previous_version,
         )
-
-    @classmethod
-    def _first_non_empty(cls, *values) -> str | None:
-        for value in values:
-            if cls._is_empty_version(value):
-                continue
-            return str(value).strip()
-        return None
-
-    @staticmethod
-    def _is_empty_version(value) -> bool:
-        if value is None:
-            return True
-        text = str(value).strip()
-        return not text or text.lower() in {"-", "none", "null"}
 
     def _systems_by_id(self, system_ids: list[int]) -> dict[int, System]:
         if not system_ids:
@@ -311,13 +308,6 @@ class VersionComparisonService:
             seen.add(key)
             result.append(entity)
         return result
-
-    @staticmethod
-    def _normalize_ids(values) -> list[int]:
-        try:
-            return list(dict.fromkeys(int(value) for value in values))
-        except (TypeError, ValueError):
-            raise ValueError("רשימת מזהים אינה חוקית")
 
     @staticmethod
     def _parse_date(value) -> date:

@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import re
 import socket
 
 from Backend.services.result import CheckResult
-from Backend.services.version_parsing import extract_version
+from Backend.services.version_parsing import extract_version, parse_with_dsl
 
 
 class SSHService:
@@ -56,11 +55,13 @@ class SSHService:
 
     @staticmethod
     def _parse(output: str, parser_type: str) -> str:
-        if parser_type.startswith("REGEX:"):
-            match = re.search(parser_type[6:], output)
-            if not match:
-                raise ValueError("לא נמצאה גרסה בפלט הפקודה")
-            return match.group(1) if match.groups() else match.group(0)
+        parsed = parse_with_dsl(
+            output,
+            parser_type,
+            not_found_error="לא נמצאה גרסה בפלט הפקודה",
+        )
+        if parsed is not None:
+            return parsed
         if not output:
             raise ValueError("הפקודה החזירה פלט ריק")
         # PLAIN: prefer a bare version number (e.g. "Layer-v2.7.5" -> "2.7.5").

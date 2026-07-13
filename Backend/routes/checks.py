@@ -11,9 +11,9 @@ from Backend.routes.utils import (
     normalize_system_ids,
     optional_text,
     parse_bool,
-    pod_count_map,
     resolve_check_scope,
     resolve_pod_selections,
+    run_start_payload,
 )
 from Backend.services.timezone_service import utc_now
 from Backend.services.version_cache_service import VersionCacheService
@@ -214,21 +214,7 @@ def start_check_run():
         [system.id for system in systems],
         pod_selections,
     )
-    pod_counts = pod_count_map(db, systems, pod_selections)
-    return jsonify({
-        "run_id": run.id,
-        "process_id": process_id,
-        "total": len(systems),
-        "systems": [
-            {
-                "id": system.id,
-                "system_name": system.system_name,
-                "subsystem_name": system.subsystem_name,
-                "pod_count": pod_counts[system.id],
-            }
-            for system in systems
-        ],
-    }), 201
+    return jsonify(run_start_payload(db, run, systems, pod_selections)), 201
 
 
 @api_bp.get("/checks/runs/<int:run_id>")

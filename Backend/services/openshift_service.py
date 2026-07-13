@@ -5,7 +5,7 @@ import json
 import re
 
 from Backend.services.result import CheckResult
-from Backend.services.version_parsing import VERSION_PATTERN
+from Backend.services.version_parsing import VERSION_PATTERN, parse_with_dsl
 
 
 class OpenShiftService:
@@ -177,16 +177,13 @@ class OpenShiftService:
 
     @classmethod
     def _parse(cls, output: str, parser_type: str) -> str:
-        if parser_type.startswith("JSON:"):
-            value = json.loads(output)
-            for key in parser_type[5:].split("."):
-                value = value[key]
-            return str(value)
-        if parser_type.startswith("REGEX:"):
-            match = re.search(parser_type[6:], output)
-            if not match:
-                raise ValueError("לא נמצאה גרסה בפלט ה־Pod")
-            return match.group(1) if match.groups() else match.group(0)
+        parsed = parse_with_dsl(
+            output,
+            parser_type,
+            not_found_error="לא נמצאה גרסה בפלט ה־Pod",
+        )
+        if parsed is not None:
+            return parsed
         try:
             return cls._parse_package_json(output)
         except Exception:

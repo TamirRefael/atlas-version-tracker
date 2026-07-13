@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import json
-import re
 import socket
 import ssl
 from urllib.request import Request, urlopen
 
 from Backend.services.result import CheckResult
-from Backend.services.version_parsing import extract_version
+from Backend.services.version_parsing import extract_version, parse_with_dsl
 
 
 class URLService:
@@ -41,16 +39,13 @@ class URLService:
 
     @staticmethod
     def _parse(body: str, parser_type: str) -> str:
-        if parser_type.startswith("JSON:"):
-            value = json.loads(body)
-            for key in parser_type[5:].split("."):
-                value = value[key]
-            return str(value)
-        if parser_type.startswith("REGEX:"):
-            match = re.search(parser_type[6:], body)
-            if not match:
-                raise ValueError("לא נמצאה גרסה בתשובת השרת")
-            return match.group(1) if match.groups() else match.group(0)
+        parsed = parse_with_dsl(
+            body,
+            parser_type,
+            not_found_error="לא נמצאה גרסה בתשובת השרת",
+        )
+        if parsed is not None:
+            return parsed
         value = body.strip()
         if not value:
             raise ValueError("השרת החזיר תשובה ריקה")
