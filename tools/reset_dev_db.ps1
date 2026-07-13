@@ -39,6 +39,14 @@ if (Test-Path -LiteralPath $DatabasePath) {
     Remove-Item -LiteralPath $resolvedDatabase -Force
 }
 
+# WAL mode leaves sidecar files next to the database; stale ones must not
+# survive a reset (they can contain data from the deleted database).
+foreach ($sidecar in @("$DatabasePath-wal", "$DatabasePath-shm")) {
+    if (Test-Path -LiteralPath $sidecar) {
+        Remove-Item -LiteralPath $sidecar -Force
+    }
+}
+
 if (Test-Path -LiteralPath $DemoResultsPath) {
     $resolvedDemoResults = (Resolve-Path -LiteralPath $DemoResultsPath).Path
     $resolvedInstance = (Resolve-Path -LiteralPath $InstanceDir).Path.TrimEnd("\")
