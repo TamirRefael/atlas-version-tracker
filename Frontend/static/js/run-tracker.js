@@ -350,7 +350,22 @@ const driveSystems = async (runId, systems, failedLocally) => {
   return "done";
 };
 
+// Only one driver loop may run per page load: startTrackedRun and
+// initRunTracker are both called during startup, and a second loop would
+// double-poll and double-drive the same run.
+let loopActive = false;
+
 const runLoop = async (initialSystems = null) => {
+  if (loopActive) return;
+  loopActive = true;
+  try {
+    await runLoopBody(initialSystems);
+  } finally {
+    loopActive = false;
+  }
+};
+
+const runLoopBody = async (initialSystems = null) => {
   const failedLocally = new Set();
   let remaining = initialSystems;
   let statusFailures = 0;

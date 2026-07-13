@@ -16,7 +16,16 @@ export class ClientTable {
     this.pendingPage = null;
     this.onStateChange = null;
     $$("th[data-sort]", this.table).forEach((header) => {
+      // Sortable headers must be reachable and operable by keyboard.
+      header.tabIndex = 0;
+      header.setAttribute("aria-sort", "none");
       header.addEventListener("click", () => this.sort(header.dataset.sort));
+      header.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          this.sort(header.dataset.sort);
+        }
+      });
     });
   }
 
@@ -49,7 +58,19 @@ export class ClientTable {
     this.sortDirection = this.sortKey === key ? -this.sortDirection : 1;
     this.sortKey = key;
     this.applySort();
+    this.updateSortIndicators();
     this.draw();
+  }
+
+  updateSortIndicators() {
+    $$("th[data-sort]", this.table).forEach((header) => {
+      header.setAttribute(
+        "aria-sort",
+        header.dataset.sort !== this.sortKey
+          ? "none"
+          : this.sortDirection === 1 ? "ascending" : "descending"
+      );
+    });
   }
 
   applySort() {
@@ -75,20 +96,22 @@ export class ClientTable {
       if (this.afterDraw) this.afterDraw();
       return;
     }
-    this.addPageButton("‹", Math.max(1, this.page - 1), false, this.page === 1);
+    this.addPageButton("‹", Math.max(1, this.page - 1), false, this.page === 1, "העמוד הקודם");
     for (let number = 1; number <= totalPages; number += 1) {
       if (totalPages > 7 && Math.abs(number - this.page) > 2 && number !== 1 && number !== totalPages) continue;
-      this.addPageButton(number, number, number === this.page);
+      this.addPageButton(number, number, number === this.page, false, `עמוד ${number}`);
     }
-    this.addPageButton("›", Math.min(totalPages, this.page + 1), false, this.page === totalPages);
+    this.addPageButton("›", Math.min(totalPages, this.page + 1), false, this.page === totalPages, "העמוד הבא");
     if (this.afterDraw) this.afterDraw();
   }
 
-  addPageButton(label, target, active = false, disabled = false) {
+  addPageButton(label, target, active = false, disabled = false, ariaLabel = null) {
     const button = document.createElement("button");
     button.className = `page-button ${active ? "active" : ""}`;
     button.textContent = label;
     button.disabled = disabled;
+    if (ariaLabel) button.setAttribute("aria-label", ariaLabel);
+    if (active) button.setAttribute("aria-current", "page");
     button.addEventListener("click", () => { this.page = target; this.draw(); this.table.parentElement.scrollTop = 0; });
     this.pagination.append(button);
   }

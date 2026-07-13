@@ -1,7 +1,5 @@
 import { $ } from "./dom.js";
 
-const loader = $("#loader");
-
 export const authState = {
   isAdmin: document.body.dataset.adminAuthenticated === "true"
 };
@@ -27,12 +25,6 @@ export const toast = (message, type = "info") => {
   element.textContent = message;
   $("#toast-region").append(element);
   window.setTimeout(() => element.remove(), 4200);
-};
-
-export const withLoader = async (work) => {
-  loader.hidden = false;
-  try { return await work(); }
-  finally { loader.hidden = true; }
 };
 
 export const confirmAction = (message) => new Promise((resolve) => {

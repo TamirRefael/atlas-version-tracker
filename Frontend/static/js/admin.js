@@ -30,7 +30,7 @@ export const initAdmin = async () => {
       <td>${escapeHtml(item.manual_version || item.command || item.local_path || "—")}</td>
       <td>${escapeHtml(formatDate(item.last_checked_at))}</td>
       <td>${item.is_active ? '<span class="badge success">פעיל</span>' : '<span class="badge neutral">לא פעיל</span>'}</td>
-      <td><div class="row-actions">${item.connection_type === "MANUAL_VERSION" ? `<button class="icon-action edit-manual-version" data-id="${escapeHtml(item.id)}" title="עדכון גרסה ידנית">V</button>` : ""}<button class="icon-action edit-system" data-id="${escapeHtml(item.id)}" title="עריכה">✎</button><button class="icon-action danger delete-system" data-id="${escapeHtml(item.id)}" title="מחיקה">♲</button></div></td>
+      <td><div class="row-actions">${item.connection_type === "MANUAL_VERSION" ? `<button class="icon-action edit-manual-version" data-id="${escapeHtml(item.id)}" title="עדכון גרסה ידנית" aria-label="עדכון גרסה ידנית ל${escapeHtml(item.system_name)}">V</button>` : ""}<button class="icon-action edit-system" data-id="${escapeHtml(item.id)}" title="עריכה" aria-label="עריכת ${escapeHtml(item.system_name)}">✎</button><button class="icon-action danger delete-system" data-id="${escapeHtml(item.id)}" title="מחיקה" aria-label="מחיקת ${escapeHtml(item.system_name)}">🗑</button></div></td>
     </tr>`);
   const setPasswordVisibility = (toggle, passwordInput, showPassword) => {
     passwordInput.type = showPassword ? "text" : "password";
@@ -125,7 +125,11 @@ export const initAdmin = async () => {
     const id = Number($("#system-id").value);
     const payload = Object.fromEntries(new FormData(form).entries());
     payload.is_active = form.elements.is_active.checked;
-    payload.ssl_verify = form.elements.ssl_verify.checked;
+    // ssl_verify is hidden+disabled for connection types that don't use it;
+    // a disabled field must not leak its stale value into the payload.
+    if (!form.elements.ssl_verify.disabled) {
+      payload.ssl_verify = form.elements.ssl_verify.checked;
+    }
     try {
       await api(id ? `/api/systems/${id}` : "/api/systems", { method: id ? "PUT" : "POST", body: payload });
       dialog.close();

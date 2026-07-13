@@ -2,6 +2,11 @@ import { api, downloadExport } from "./api.js";
 import { $, $$, ClientTable } from "./dom.js";
 import { escapeHtml, formatDate, isOpenShiftSystem } from "./formatters.js";
 import {
+  createPodSelection,
+  podDetailsRow,
+  podToggleButton,
+} from "./pod-selection.js";
+import {
   ensureIdle,
   registerRunPage,
   startTrackedRun,
@@ -16,45 +21,25 @@ export const initVersionComparison = async () => {
   let processRows = [];
   let comparisonRows = [];
   const expandedRows = new Set();
-  const selectedSystemIds = new Set();
-  const selectedPodsBySystem = new Map();
+  const getSystem = (systemId) => systems.find((item) => item.id === Number(systemId));
+  const selection = createPodSelection({ classPrefix: "comparison", getSystem });
+  const selectedSystemIds = selection.systemIds;
   const selectedProcessIds = new Set();
   const pageState = createPageState("version-comparison");
   const saveSelection = () => pageState.set("selection", {
-    systemIds: [...selectedSystemIds],
-    podsBySystem: Object.fromEntries(
-      [...selectedPodsBySystem].map(([systemId, names]) => [String(systemId), [...names]])
-    ),
+    ...selection.serialize(),
     processIds: [...selectedProcessIds],
   });
   const saveExpanded = () => pageState.set("expandedPods", [...expandedRows]);
   const mode = () => $("#comparison-mode").value;
   const selectedDate = () => $("#comparison-date").value;
-  const getSystem = (systemId) => systems.find((item) => item.id === Number(systemId));
-  const isPodSelected = (systemId, name) => (selectedPodsBySystem.get(Number(systemId)) || new Set()).has(name);
-  const podNamesForSystem = (system) => (system.pod_results || []).map((pod) => pod.name);
   const comparisonChangeLabel = (change) => ({
     no_change: "ללא שינוי",
     changed: "השתנה",
     missing_historical: "חסרה בדיקה היסטורית",
     missing_current: "חסרה גרסה נוכחית"
   })[change] || change || "";
-  const syncSystemSelection = () => {
-    $$(".comparison-system-checkbox").forEach((input) => {
-      input.checked = selectedSystemIds.has(Number(input.dataset.systemId));
-      input.indeterminate = false;
-    });
-    $$(".comparison-parent-checkbox").forEach((input) => {
-      const system = getSystem(input.dataset.systemId);
-      const total = podNamesForSystem(system || {}).length;
-      const checked = (selectedPodsBySystem.get(Number(input.dataset.systemId)) || new Set()).size;
-      input.checked = total > 0 && checked === total;
-      input.indeterminate = checked > 0 && checked < total;
-    });
-    $$(".comparison-pod-checkbox").forEach((input) => {
-      input.checked = isPodSelected(input.dataset.systemId, input.value);
-    });
-  };
+  const syncSystemSelection = () => selection.syncRendered();
   const syncProcessSelection = () => {
     $$(".comparison-process-checkbox").forEach((input) => {
       input.checked = selectedProcessIds.has(Number(input.value));
@@ -73,7 +58,7 @@ export const initVersionComparison = async () => {
         : "לא נבחרו תהליכים";
       return;
     }
-    const podCount = [...selectedPodsBySystem.values()].reduce((total, names) => total + names.size, 0);
+    const podCount = selection.podCount();
     const parts = [];
     if (selectedSystemIds.size) parts.push(`${selectedSystemIds.size} מערכות`);
     if (podCount) parts.push(`${podCount} פודים`);
@@ -87,7 +72,7 @@ export const initVersionComparison = async () => {
     const expanded = hasPods && expandedRows.has(item.id);
     const podRows = pods.map((pod) => `
       <tr>
-        <td><input class="comparison-pod-checkbox atlas-checkbox" type="checkbox" data-system-id="${escapeHtml(item.id)}" value="${escapeHtml(pod.name)}" aria-label="בחר Pod ${escapeHtml(pod.name)}" ${isPodSelected(item.id, pod.name) ? "checked" : ""}></td>
+        <td><input class="comparison-pod-checkbox atlas-checkbox" type="checkbox" data-system-id="${escapeHtml(item.id)}" value="${escapeHtml(pod.name)}" aria-label="בחר Pod ${escapeHtml(pod.name)}" ${selection.isPodSelected(item.id, pod.name) ? "checked" : ""}></td>
         <td><strong>${escapeHtml(pod.name)}</strong></td>
         <td><span class="tag">pod</span></td>
       </tr>`).join("");
@@ -97,35 +82,23 @@ export const initVersionComparison = async () => {
       <td class="system-cell">
         <div class="system-name-line">
           <strong>${escapeHtml(item.system_name)}</strong>
-          ${hasPods ? `
-            <button
-              class="pod-toggle pod-parent-toggle tag comparison-pod-toggle"
-              type="button"
-              data-id="${escapeHtml(item.id)}"
-              aria-expanded="${expanded}"
-              aria-label="${expanded ? "הסתרת" : "הצגת"} ${pods.length} פודים"
-              title="${expanded ? "הסתרת פודים" : "הצגת פודים"}"
-            >
-              <span>${pods.length} פודים</span>
-              <span class="pod-toggle-icon" aria-hidden="true">${expanded ? "▴" : "▾"}</span>
-            </button>` : ""}
+          ${hasPods ? podToggleButton({
+            classPrefix: "comparison",
+            systemId: item.id,
+            expanded,
+            count: pods.length,
+          }) : ""}
         </div>
       </td>
       <td>${escapeHtml(item.subsystem_name || "—")}</td>
     </tr>
-    ${hasPods ? `
-      <tr class="pod-details-row" ${expanded ? "" : "hidden"}>
-        <td colspan="3">
-          <section class="pod-results" aria-label="פודים של ${escapeHtml(item.system_name)}">
-            <div class="table-wrap pod-results-scroll">
-              <table class="pod-results-table">
-                <thead><tr><th>בחר</th><th>שם Pod</th><th>סוג</th></tr></thead>
-                <tbody>${podRows}</tbody>
-              </table>
-            </div>
-          </section>
-        </td>
-      </tr>` : ""}`;
+    ${hasPods ? podDetailsRow({
+      colspan: 3,
+      systemName: item.system_name,
+      expanded,
+      tableHead: "<tr><th>בחר</th><th>שם Pod</th><th>סוג</th></tr>",
+      tableBody: podRows,
+    }) : ""}`;
   }, 8, () => syncSystemSelection());
   const processesTable = new ClientTable("#comparison-processes-table", (item) => `
     <tr>
@@ -164,12 +137,17 @@ export const initVersionComparison = async () => {
   };
   const applyFilter = () => {
     const query = $("#comparison-search").value.trim().toLowerCase();
-    systemRows = systems.filter((item) => {
+    // Filtering builds row copies — the canonical `systems` objects must not
+    // accumulate filter residue (versions.js does the same).
+    systemRows = systems.flatMap((item) => {
       const pods = item.pod_results || [];
       const direct = `${item.system_name} ${item.subsystem_name} ${item.latest_version || ""}`.toLowerCase().includes(query);
       const matchingPods = pods.filter((pod) => `${pod.name} ${pod.version || ""}`.toLowerCase().includes(query));
-      item.visible_pod_results = query && !direct ? matchingPods : pods;
-      return !query || direct || matchingPods.length;
+      if (query && !direct && !matchingPods.length) return [];
+      return [{
+        ...item,
+        visible_pod_results: query && !direct ? matchingPods : pods,
+      }];
     });
     processRows = processes.filter((item) =>
       `${item.process_name} ${(item.linked_system_labels || []).join(" ")}`.toLowerCase().includes(query)
@@ -188,15 +166,11 @@ export const initVersionComparison = async () => {
         processIds: [...selectedProcessIds]
       };
     }
-    const podSelections = {};
-    selectedPodsBySystem.forEach((names, systemId) => {
-      if (names.size) podSelections[String(systemId)] = [...names];
-    });
+    const podSelections = selection.podSelectionsPayload();
     return {
       mode: "systems",
       selectedDate: selectedDate(),
-      system_ids: [...selectedSystemIds, ...selectedPodsBySystem.keys()]
-        .filter((value, index, values) => values.indexOf(value) === index),
+      system_ids: selection.selectedIds(),
       ...(Object.keys(podSelections).length ? { pod_selections: podSelections } : {})
     };
   };
@@ -265,17 +239,7 @@ export const initVersionComparison = async () => {
   if (["systems", "processes"].includes(savedMode)) $("#comparison-mode").value = savedMode;
   const savedSelection = pageState.get("selection");
   if (savedSelection) {
-    (savedSelection.systemIds || []).forEach((systemId) => {
-      const system = getSystem(systemId);
-      if (system && !isOpenShiftSystem(system)) selectedSystemIds.add(system.id);
-    });
-    Object.entries(savedSelection.podsBySystem || {}).forEach(([systemId, names]) => {
-      const system = getSystem(systemId);
-      if (!system || !Array.isArray(names)) return;
-      const existingPods = new Set(podNamesForSystem(system));
-      const validNames = names.filter((name) => existingPods.has(name));
-      if (validNames.length) selectedPodsBySystem.set(system.id, new Set(validNames));
-    });
+    selection.restore(savedSelection);
     (savedSelection.processIds || []).forEach((processId) => {
       if (processes.some((item) => item.id === processId)) selectedProcessIds.add(processId);
     });
@@ -314,17 +278,13 @@ export const initVersionComparison = async () => {
       processRows.forEach((item) => selectedProcessIds.add(item.id));
       syncProcessSelection();
     } else {
-      systemRows.forEach((system) => {
-        if (isOpenShiftSystem(system)) selectedPodsBySystem.set(system.id, new Set(podNamesForSystem(system)));
-        else selectedSystemIds.add(system.id);
-      });
+      systemRows.forEach(selection.selectRow);
       syncSystemSelection();
     }
     updateSummary();
   });
   $("#comparison-clear-selection").addEventListener("click", () => {
-    selectedSystemIds.clear();
-    selectedPodsBySystem.clear();
+    selection.clear();
     selectedProcessIds.clear();
     syncSystemSelection();
     syncProcessSelection();
@@ -339,29 +299,10 @@ export const initVersionComparison = async () => {
     updateSummary();
   });
   $("#comparison-systems-table").addEventListener("change", (event) => {
-    const systemCheckbox = event.target.closest(".comparison-system-checkbox");
-    if (systemCheckbox) {
-      const id = Number(systemCheckbox.dataset.systemId);
-      if (systemCheckbox.checked) selectedSystemIds.add(id);
-      else selectedSystemIds.delete(id);
+    if (selection.handleTableChange(event)) {
+      syncSystemSelection();
+      updateSummary();
     }
-    const parentCheckbox = event.target.closest(".comparison-parent-checkbox");
-    if (parentCheckbox) {
-      const system = getSystem(parentCheckbox.dataset.systemId);
-      if (parentCheckbox.checked && system) selectedPodsBySystem.set(system.id, new Set(podNamesForSystem(system)));
-      else selectedPodsBySystem.delete(Number(parentCheckbox.dataset.systemId));
-    }
-    const podCheckbox = event.target.closest(".comparison-pod-checkbox");
-    if (podCheckbox) {
-      const id = Number(podCheckbox.dataset.systemId);
-      const names = new Set(selectedPodsBySystem.get(id) || []);
-      if (podCheckbox.checked) names.add(podCheckbox.value);
-      else names.delete(podCheckbox.value);
-      if (names.size) selectedPodsBySystem.set(id, names);
-      else selectedPodsBySystem.delete(id);
-    }
-    syncSystemSelection();
-    updateSummary();
   });
   $("#comparison-systems-table").addEventListener("click", (event) => {
     const toggle = event.target.closest(".comparison-pod-toggle");

@@ -2,7 +2,7 @@ import { api, downloadExport } from "./api.js";
 import { $, $$, ClientTable } from "./dom.js";
 import { escapeHtml, isOpenShiftSystem } from "./formatters.js";
 import { ensureIdle } from "./run-tracker.js";
-import { createPageState } from "./state.js";
+import { PENDING_VERSION_CHECK_KEY, createPageState } from "./state.js";
 import { authState, confirmAction, toast } from "./ui.js";
 
 export const initProcesses = async () => {
@@ -17,7 +17,7 @@ export const initProcesses = async () => {
       <td><input class="process-row-checkbox atlas-checkbox" type="checkbox" value="${escapeHtml(item.id)}" aria-label="בחר תהליך ${escapeHtml(item.process_name)}" ${selectedProcessIds.has(item.id) ? "checked" : ""}></td>
       <td><strong>${escapeHtml(item.process_name)}</strong></td>
       <td><div class="tags">${(item.linked_system_labels || item.systems.map((system) => system.system_name)).slice(0, 5).map((label) => `<span class="tag">${escapeHtml(label)}</span>`).join("")}${(item.linked_system_labels || item.systems).length > 5 ? `<span class="tag">+${(item.linked_system_labels || item.systems).length - 5}</span>` : ""}</div></td>
-      <td><div class="row-actions"><button class="button secondary small check-process" data-id="${escapeHtml(item.id)}" title="בדיקת גרסאות לתהליך זה">▷ בדיקת גרסה</button>${authState.isAdmin ? `<button class="icon-action edit-process" data-id="${escapeHtml(item.id)}" title="עריכה">✎</button><button class="icon-action duplicate-process" data-id="${escapeHtml(item.id)}" title="שכפול">⧉</button><button class="icon-action danger delete-process" data-id="${escapeHtml(item.id)}" title="מחיקה">♲</button>` : ""}</div></td>
+      <td><div class="row-actions"><button class="button secondary small check-process" data-id="${escapeHtml(item.id)}" title="בדיקת גרסאות לתהליך זה">▷ בדיקת גרסה</button>${authState.isAdmin ? `<button class="icon-action edit-process" data-id="${escapeHtml(item.id)}" title="עריכה" aria-label="עריכת ${escapeHtml(item.process_name)}">✎</button><button class="icon-action duplicate-process" data-id="${escapeHtml(item.id)}" title="שכפול" aria-label="שכפול ${escapeHtml(item.process_name)}">⧉</button><button class="icon-action danger delete-process" data-id="${escapeHtml(item.id)}" title="מחיקה" aria-label="מחיקת ${escapeHtml(item.process_name)}">🗑</button>` : ""}</div></td>
     </tr>`, 20, () => syncProcessSelection());
   const syncProcessSelection = () => {
     $$(".process-row-checkbox").forEach((input) => {
@@ -69,7 +69,7 @@ export const initProcesses = async () => {
   // same mechanism the "בדוק גרסאות" button uses): the versions page picks up
   // the pending payload, runs the check and shows the shared progress bar.
   const startVersionCheck = (payload) => {
-    sessionStorage.setItem("atlas-pending-version-check", JSON.stringify(payload));
+    sessionStorage.setItem(PENDING_VERSION_CHECK_KEY, JSON.stringify(payload));
     window.location.href = "/versions?autocheck=1";
   };
   const filter = () => {

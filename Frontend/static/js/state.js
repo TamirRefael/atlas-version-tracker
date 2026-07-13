@@ -1,5 +1,9 @@
 const KEY_PREFIX = "atlas-page-state:";
 
+// Cross-page handoff: the processes page stores a pending check payload
+// under this key and the versions page consumes it (see ?autocheck=1).
+export const PENDING_VERSION_CHECK_KEY = "atlas-pending-version-check";
+
 const readState = (storageKey) => {
   try {
     const parsed = JSON.parse(sessionStorage.getItem(storageKey));

@@ -9,11 +9,16 @@ import {
   statusBadge,
 } from "./formatters.js";
 import {
+  createPodSelection,
+  podDetailsRow,
+  podToggleButton,
+} from "./pod-selection.js";
+import {
   ensureIdle,
   registerRunPage,
   startTrackedRun,
 } from "./run-tracker.js";
-import { createPageState } from "./state.js";
+import { PENDING_VERSION_CHECK_KEY, createPageState } from "./state.js";
 import { toast } from "./ui.js";
 
 export const initVersions = async () => {
@@ -23,15 +28,12 @@ export const initVersions = async () => {
   let checkInProgress = false;
   const expandedPodRows = new Set();
   const autoExpandedPodRows = new Set();
-  const selectedSystemIds = new Set();
-  const selectedPodsBySystem = new Map();
+  const getSystem = (systemId) => systems.find((item) => item.id === Number(systemId));
+  const selection = createPodSelection({ classPrefix: "version", getSystem });
+  const selectedSystemIds = selection.systemIds;
+  const selectedPodsBySystem = selection.podsBySystem;
   const pageState = createPageState("versions");
-  const saveSelection = () => pageState.set("selection", {
-    systemIds: [...selectedSystemIds],
-    podsBySystem: Object.fromEntries(
-      [...selectedPodsBySystem].map(([systemId, names]) => [String(systemId), [...names]])
-    ),
-  });
+  const saveSelection = () => pageState.set("selection", selection.serialize());
   const saveExpanded = () => pageState.set("expandedPods", [...expandedPodRows]);
   const table = new ClientTable("#versions-table", (item) => {
     const podResults = isOpenShiftSystem(item)
@@ -45,7 +47,7 @@ export const initVersions = async () => {
     );
     const podRows = podResults.map((pod) => `
       <tr>
-        <td><input class="version-pod-checkbox" type="checkbox" data-system-id="${escapeHtml(item.id)}" value="${escapeHtml(pod.name)}" aria-label="בחר Pod ${escapeHtml(pod.name)}" ${isPodSelected(item.id, pod.name) ? "checked" : ""}></td>
+        <td><input class="version-pod-checkbox" type="checkbox" data-system-id="${escapeHtml(item.id)}" value="${escapeHtml(pod.name)}" aria-label="בחר Pod ${escapeHtml(pod.name)}" ${selection.isPodSelected(item.id, pod.name) ? "checked" : ""}></td>
         <td><strong>${escapeHtml(pod.name)}</strong></td>
         <td><span class="tag">pod</span></td>
         <td><strong>${escapeHtml(pod.version || "אין גרסה")}</strong></td>
@@ -55,23 +57,17 @@ export const initVersions = async () => {
     return `
     <tr>
       <td>
-        <input class="${hasPods ? "version-parent-checkbox" : "version-system-checkbox"}" type="checkbox" data-system-id="${escapeHtml(item.id)}" aria-label="בחר ${escapeHtml(item.system_name)}" ${isSystemRowChecked(item) ? "checked" : ""}>
+        <input class="${hasPods ? "version-parent-checkbox" : "version-system-checkbox"}" type="checkbox" data-system-id="${escapeHtml(item.id)}" aria-label="בחר ${escapeHtml(item.system_name)}" ${selection.isSystemRowChecked(item) ? "checked" : ""}>
       </td>
       <td class="system-cell">
         <div class="system-name-line">
           <strong>${escapeHtml(item.system_name)}</strong>
-          ${hasPods ? `
-            <button
-              class="pod-toggle pod-parent-toggle tag version-pod-toggle"
-              type="button"
-              data-id="${escapeHtml(item.id)}"
-              aria-expanded="${expanded}"
-              aria-label="${expanded ? "הסתרת" : "הצגת"} ${podResults.length} פודים"
-              title="${expanded ? "הסתרת פודים" : "הצגת פודים"}"
-            >
-              <span>${podResults.length} פודים</span>
-              <span class="pod-toggle-icon" aria-hidden="true">${expanded ? "▴" : "▾"}</span>
-            </button>` : ""}
+          ${hasPods ? podToggleButton({
+            classPrefix: "version",
+            systemId: item.id,
+            expanded,
+            count: podResults.length,
+          }) : ""}
         </div>
       </td>
       <td>${escapeHtml(item.subsystem_name || "—")}</td>
@@ -81,65 +77,28 @@ export const initVersions = async () => {
       <td>${escapeHtml(formatDate(item.last_checked_at))}</td>
       <td><button class="button secondary small check-system-version" data-id="${escapeHtml(item.id)}" title="בדיקת גרסה למערכת זו">▷ בדיקת גרסה</button></td>
     </tr>
-    ${hasPods ? `
-      <tr class="pod-details-row" ${expanded ? "" : "hidden"}>
-        <td colspan="8">
-          <section class="pod-results" aria-label="פודים של ${escapeHtml(item.system_name)}">
-            <div class="pod-results-title">פודים (${podResults.length})</div>
-            <div class="table-wrap pod-results-scroll">
-              <table class="pod-results-table">
-                <thead><tr>
-                  <th>בחר</th>
-                  <th>שם Pod</th>
-                  <th>סוג</th>
-                  <th>גרסה</th>
-                  <th>סטטוס</th>
-                  <th>פרטים / שגיאה</th>
-                </tr></thead>
-                <tbody>${podRows}</tbody>
-              </table>
-            </div>
-          </section>
-        </td>
-      </tr>` : ""}`;
+    ${hasPods ? podDetailsRow({
+      colspan: 8,
+      systemName: item.system_name,
+      expanded,
+      title: `פודים (${podResults.length})`,
+      tableHead: `<tr>
+        <th>בחר</th>
+        <th>שם Pod</th>
+        <th>סוג</th>
+        <th>גרסה</th>
+        <th>סטטוס</th>
+        <th>פרטים / שגיאה</th>
+      </tr>`,
+      tableBody: podRows,
+    }) : ""}`;
   }, 20, () => syncRenderedSelection());
 
   const selectedProcessId = () => Number($("#process-filter").value);
-  const getSystem = (systemId) => systems.find((item) => item.id === Number(systemId));
-  const podSet = (systemId) => selectedPodsBySystem.get(Number(systemId)) || new Set();
-  const selectedPodCount = (systemId) => podSet(systemId).size;
-  const podNamesForSystem = (system) => (system.pod_results || []).map((pod) => pod.name);
-  const isPodSelected = (systemId, podName) => podSet(systemId).has(podName);
-  const isSystemRowChecked = (system) => (
-    isOpenShiftSystem(system)
-      ? podNamesForSystem(system).length > 0
-        && selectedPodCount(system.id) === podNamesForSystem(system).length
-      : selectedSystemIds.has(system.id)
-  );
-  const syncRenderedSelection = () => {
-    $$(".version-system-checkbox").forEach((input) => {
-      const systemId = Number(input.dataset.systemId);
-      input.checked = selectedSystemIds.has(systemId);
-      input.indeterminate = false;
-    });
-    $$(".version-parent-checkbox").forEach((input) => {
-      const system = getSystem(input.dataset.systemId);
-      const totalPods = podNamesForSystem(system || {}).length;
-      const checkedPods = selectedPodCount(input.dataset.systemId);
-      input.checked = totalPods > 0 && checkedPods === totalPods;
-      input.indeterminate = checkedPods > 0 && checkedPods < totalPods;
-    });
-    $$(".version-pod-checkbox").forEach((input) => {
-      input.checked = isPodSelected(Number(input.dataset.systemId), input.value);
-    });
-  };
-  const selectedIds = () => [
-    ...selectedSystemIds,
-    ...selectedPodsBySystem.keys(),
-  ].filter((value, index, values) => values.indexOf(value) === index);
+  const podNamesForSystem = selection.podNamesForSystem;
+  const syncRenderedSelection = () => selection.syncRendered();
   const applySelectionPayload = (payload) => {
-    selectedSystemIds.clear();
-    selectedPodsBySystem.clear();
+    selection.clear();
     (payload.system_ids || []).forEach((systemId) => {
       const system = getSystem(systemId);
       if (!system) return;
@@ -155,14 +114,10 @@ export const initVersions = async () => {
   };
   const currentScopePayload = () => {
     const processId = selectedProcessId();
-    const systemIds = selectedIds();
-    const podSelections = {};
-    selectedPodsBySystem.forEach((names, systemId) => {
-      if (names.size) podSelections[String(systemId)] = [...names];
-    });
+    const podSelections = selection.podSelectionsPayload();
     return {
       ...(processId ? { process_id: processId } : {}),
-      system_ids: systemIds,
+      system_ids: selection.selectedIds(),
       ...(Object.keys(podSelections).length ? { pod_selections: podSelections } : {})
     };
   };
@@ -187,8 +142,7 @@ export const initVersions = async () => {
   };
   const updateSelection = () => {
     const regularCount = selectedSystemIds.size;
-    const podCount = [...selectedPodsBySystem.values()]
-      .reduce((total, names) => total + names.size, 0);
+    const podCount = selection.podCount();
     const parts = [];
     if (regularCount) parts.push(`${regularCount} מערכות`);
     if (podCount) parts.push(`${podCount} פודים`);
@@ -224,6 +178,9 @@ export const initVersions = async () => {
       }
       return [{
         ...item,
+        // The version column renders this value; sorting must use it too,
+        // not the possibly-stale latest_version.
+        display_version: item.version || item.latest_version || "",
         visible_pod_results: (
           query && !directMatch ? matchingPods : allPods
         )
@@ -320,7 +277,8 @@ export const initVersions = async () => {
     $("#check-progress-count").textContent = `${completed} / ${total}`;
     $("#check-progress-percent").textContent = `${percent}%`;
     $("#check-progress-bar").style.width = `${percent}%`;
-    $(".progress-track").setAttribute("aria-valuenow", String(percent));
+    $("#check-progress .progress-track")
+      .setAttribute("aria-valuenow", String(percent));
     $("#check-current-system").textContent = currentSystem
       ? `בודק כעת: ${currentSystem}`
       : "מכין את הבדיקה…";
@@ -328,8 +286,7 @@ export const initVersions = async () => {
   // Clears the check selection once a run is confirmed. Search, filters,
   // pagination, sort and expanded rows are intentionally left untouched.
   const resetSelectionAfterRunStart = (payload) => {
-    selectedSystemIds.clear();
-    selectedPodsBySystem.clear();
+    selection.clear();
     updateSelection();
     syncRenderedSelection();
     if (payload.source_process_ids?.length) {
@@ -459,20 +416,7 @@ export const initVersions = async () => {
   if (savedProcess && processes.some((item) => String(item.id) === savedProcess)) {
     $("#process-filter").value = savedProcess;
   }
-  const savedSelection = pageState.get("selection");
-  if (savedSelection) {
-    (savedSelection.systemIds || []).forEach((systemId) => {
-      const system = getSystem(systemId);
-      if (system && !isOpenShiftSystem(system)) selectedSystemIds.add(system.id);
-    });
-    Object.entries(savedSelection.podsBySystem || {}).forEach(([systemId, names]) => {
-      const system = getSystem(systemId);
-      if (!system || !Array.isArray(names)) return;
-      const existingPods = new Set(podNamesForSystem(system));
-      const validNames = names.filter((name) => existingPods.has(name));
-      if (validNames.length) selectedPodsBySystem.set(system.id, new Set(validNames));
-    });
-  }
+  selection.restore(pageState.get("selection"));
   const savedExpanded = pageState.get("expandedPods");
   if (Array.isArray(savedExpanded)) {
     savedExpanded.forEach((systemId) => {
@@ -488,27 +432,19 @@ export const initVersions = async () => {
     applyFilters();
   });
   $("#select-all").addEventListener("click", () => {
-    rows.forEach((system) => {
-      if (isOpenShiftSystem(system)) {
-        selectedPodsBySystem.set(system.id, new Set(podNamesForSystem(system)));
-      } else {
-        selectedSystemIds.add(system.id);
-      }
-    });
+    rows.forEach(selection.selectRow);
     updateSelection();
     syncRenderedSelection();
   });
   $("#clear-selection").addEventListener("click", () => {
-    selectedSystemIds.clear();
-    selectedPodsBySystem.clear();
+    selection.clear();
     updateSelection();
     syncRenderedSelection();
   });
   $("#process-filter").addEventListener("change", () => {
     pageState.set("processFilter", $("#process-filter").value);
     const process = processes.find((item) => item.id === Number($("#process-filter").value));
-    selectedSystemIds.clear();
-    selectedPodsBySystem.clear();
+    selection.clear();
     if (process) {
       const podSelections = process.pod_selections || {};
       (process.systems || []).forEach((system) => {
@@ -548,36 +484,7 @@ export const initVersions = async () => {
     run(payload, { clearSelection: true }).catch((error) => toast(error.message, "error"));
   });
   $("#versions-table").addEventListener("change", (event) => {
-    const systemCheckbox = event.target.closest(".version-system-checkbox");
-    if (systemCheckbox) {
-      const systemId = Number(systemCheckbox.dataset.systemId);
-      if (systemCheckbox.checked) selectedSystemIds.add(systemId);
-      else selectedSystemIds.delete(systemId);
-      updateSelection();
-      syncRenderedSelection();
-      return;
-    }
-    const parentCheckbox = event.target.closest(".version-parent-checkbox");
-    if (parentCheckbox) {
-      const system = getSystem(parentCheckbox.dataset.systemId);
-      if (!system) return;
-      if (parentCheckbox.checked) {
-        selectedPodsBySystem.set(system.id, new Set(podNamesForSystem(system)));
-      } else {
-        selectedPodsBySystem.delete(system.id);
-      }
-      updateSelection();
-      syncRenderedSelection();
-      return;
-    }
-    const podCheckbox = event.target.closest(".version-pod-checkbox");
-    if (podCheckbox) {
-      const systemId = Number(podCheckbox.dataset.systemId);
-      const names = new Set(podSet(systemId));
-      if (podCheckbox.checked) names.add(podCheckbox.value);
-      else names.delete(podCheckbox.value);
-      if (names.size) selectedPodsBySystem.set(systemId, names);
-      else selectedPodsBySystem.delete(systemId);
+    if (selection.handleTableChange(event)) {
       updateSelection();
       syncRenderedSelection();
     }
@@ -615,9 +522,14 @@ export const initVersions = async () => {
 
   const params = new URLSearchParams(location.search);
   if (params.has("autocheck")) {
-    const pending = sessionStorage.getItem("atlas-pending-version-check");
+    // Strip the consumed parameter so a bookmarked/shared URL stays clean;
+    // the one-shot sessionStorage token already guards against re-runs.
+    params.delete("autocheck");
+    const query = params.toString();
+    history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}`);
+    const pending = sessionStorage.getItem(PENDING_VERSION_CHECK_KEY);
     if (pending) {
-      sessionStorage.removeItem("atlas-pending-version-check");
+      sessionStorage.removeItem(PENDING_VERSION_CHECK_KEY);
       try {
         const payload = JSON.parse(pending);
         applySelectionPayload(payload);
@@ -627,15 +539,6 @@ export const initVersions = async () => {
       } catch (_error) {
         toast("בחירת התהליכים לבדיקה אינה תקינה", "error");
       }
-    }
-  }
-  if (params.has("process")) {
-    const processId = Number(params.get("process"));
-    const process = processes.find((item) => item.id === processId);
-    if (process) {
-      $("#process-filter").value = String(processId);
-      $("#process-filter").dispatchEvent(new Event("change"));
-      run(currentScopePayload(), { clearSelection: true }).catch((error) => toast(error.message, "error"));
     }
   }
 };

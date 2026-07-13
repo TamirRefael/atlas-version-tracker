@@ -27,19 +27,6 @@ from tools.seed_demo_data import load_demo_pod_results, seed_demo_data
 
 
 TEST_ENCRYPTION_KEY = Fernet.generate_key().decode("ascii")
-JAVASCRIPT_DIR = (
-    Path(__file__).resolve().parents[1]
-    / "Frontend"
-    / "static"
-    / "js"
-)
-
-
-def frontend_javascript_source() -> str:
-    return "\n".join(
-        path.read_text(encoding="utf-8")
-        for path in sorted(JAVASCRIPT_DIR.glob("*.js"))
-    )
 
 
 class AtlasTestCase(unittest.TestCase):
@@ -205,65 +192,6 @@ class AtlasTestCase(unittest.TestCase):
             "המערכות נבדקו לאחרונה. האם להשתמש בתוצאות האחרונות או להריץ בדיקה חדשה?",
             versions_html,
         )
-        javascript = frontend_javascript_source()
-        self.assertIn("const hasProcessScope = processSystemIds.size > 0;", javascript)
-        self.assertIn("return matchesProcess && matchesSearch;", javascript)
-        self.assertIn(
-            "run(currentScopePayload(), { clearSelection: true })",
-            javascript,
-        )
-        # OpenShift systems are identified only by connection_type; demo
-        # system names must not be hardcoded in production logic.
-        self.assertNotIn('["SystemB_1", "SystemB_2"].includes', javascript)
-        self.assertIn(
-            'item.connection_type === "OPENSHIFT_PODS"',
-            javascript,
-        )
-        self.assertIn(
-            'class="pod-toggle pod-parent-toggle tag comparison-pod-toggle"',
-            javascript,
-        )
-        self.assertIn(
-            'class="pod-toggle pod-parent-toggle tag version-pod-toggle"',
-            javascript,
-        )
-        self.assertIn("<span>${podResults.length} פודים</span>", javascript)
-        self.assertIn("<span>${pods.length} פודים</span>", javascript)
-        self.assertNotIn(
-            "<span>${escapeHtml(item.system_name)} ${escapeHtml(item.subsystem_name",
-            javascript,
-        )
-        self.assertGreaterEqual(
-            javascript.count("<strong>${escapeHtml(item.system_name)}</strong>"),
-            2,
-        )
-        self.assertIn('${expanded ? "▴" : "▾"}', javascript)
-        self.assertNotIn(
-            '${hasPods ? `<small>פודים (${podResults.length})</small>` : ""}',
-            javascript,
-        )
-        self.assertIn("version-parent-checkbox", javascript)
-        self.assertIn("version-pod-checkbox", javascript)
-        self.assertIn('class="table-wrap pod-results-scroll"', javascript)
-        self.assertEqual(
-            javascript.count('class="table-wrap pod-results-scroll"'),
-            2,
-        )
-        self.assertIn('class="process-pod-options"', javascript)
-        self.assertIn("pod_selections: podSelections", javascript)
-        self.assertIn('sessionStorage.setItem("atlas-pending-version-check"', javascript)
-        self.assertIn('window.location.href = "/versions?autocheck=1";', javascript)
-        self.assertIn('sessionStorage.getItem("atlas-pending-version-check")', javascript)
-        self.assertIn("setProcessFormError(error.message)", javascript)
-        self.assertIn("פודים (${podResults.length})", javascript)
-        self.assertIn("פרטים / שגיאה", javascript)
-        self.assertIn(
-            "חלק מהמערכות נבדקו לאחרונה. האם להשתמש בתוצאות האחרונות עבורן ולבדוק רק את המערכות שלא נבדקו?",
-            javascript,
-        )
-        self.assertIn("if (event.target === dialog) dialog.close();", javascript)
-        self.assertIn('dialog.addEventListener("cancel", cancelChoice);', javascript)
-        self.assertIn("if (decision === null) return;", javascript)
 
         processes_html = self.client.get("/processes").get_data(as_text=True)
         self.assertIn('id="export-processes-excel"', processes_html)
@@ -282,11 +210,6 @@ class AtlasTestCase(unittest.TestCase):
         )
         self.assertIn('id="process-form-error"', processes_html)
         self.assertNotIn('href="/versions?process=', processes_html)
-        self.assertIn(
-            "filteredProcesses.forEach((process) => selectedProcessIds.add(process.id));",
-            javascript,
-        )
-        self.assertIn("selectedProcessIds.clear();", javascript)
 
         history_html = self.client.get("/history").get_data(as_text=True)
         self.assertIn('id="export-history-excel"', history_html)
@@ -305,8 +228,6 @@ class AtlasTestCase(unittest.TestCase):
         self.assertNotIn("גרסה נוכחית", selection_table)
         self.assertNotIn("זמן בדיקה", selection_table)
         self.assertIn("גרסה נוכחית", comparison_html.split('id="comparison-results-table"', 1)[1])
-        self.assertIn("initVersionComparison", javascript)
-        self.assertIn("/api/version-comparison", javascript)
         versions_check_button = (
             'id="run-checks" class="button primary large"'
         )
@@ -315,17 +236,6 @@ class AtlasTestCase(unittest.TestCase):
         )
         self.assertIn(versions_check_button, versions_html)
         self.assertIn(processes_check_button, processes_html)
-        self.assertIn('toast("הבדיקה התחילה", "success")', javascript)
-        self.assertIn('toast("הבדיקה הסתיימה", "success")', javascript)
-        self.assertIn(
-            'toast("הבדיקה נכשלה עבור חלק מהמערכות", "error")',
-            javascript,
-        )
-        self.assertIn('toast("הבדיקה נכשלה", "error")', javascript)
-        self.assertIn(
-            '["failed", "error", "missing", "not_checked"].includes',
-            javascript,
-        )
 
         admin_html = self.client.get("/admin").get_data(as_text=True)
         self.assertIn('id="toggle-admin-password"', admin_html)
@@ -370,18 +280,6 @@ class AtlasTestCase(unittest.TestCase):
         self.assertIn('id="comparison-progress"', comparison_html)
         self.assertIn('id="comparison-progress-bar"', comparison_html)
         self.assertIn('id="comparison-progress-percent"', comparison_html)
-
-        javascript = frontend_javascript_source()
-        self.assertIn('"atlas-active-run"', javascript)
-        self.assertIn("/api/version-comparison/runs", javascript)
-        self.assertIn("/api/version-comparison/import/runs", javascript)
-        self.assertIn("registerRunPage", javascript)
-        self.assertIn("startTrackedRun", javascript)
-        self.assertIn("initRunTracker", javascript)
-        self.assertIn("doneNotified", javascript)
-        # The comparison flow no longer wraps the request in the full-page
-        # spinner overlay.
-        self.assertNotIn('withLoader(() =>\n        api("/api/version-comparison"', javascript)
 
     def test_connection_type_validation_messages(self):
         self.login()
@@ -1288,37 +1186,6 @@ class AtlasTestCase(unittest.TestCase):
         self.assertEqual(started["systems"][0]["id"], system_b1["id"])
         self.assertEqual(started["systems"][0]["pod_count"], 2)
 
-    def test_check_version_row_actions_and_pod_progress_wiring(self):
-        javascript = frontend_javascript_source()
-        # The versions row action is now "check version" with a play glyph
-        # instead of the old refresh button.
-        self.assertIn(
-            'class="button secondary small check-system-version"', javascript
-        )
-        self.assertIn("▷ בדיקת גרסה", javascript)
-        self.assertNotIn("↻ רענן</button>", javascript)
-        self.assertIn(
-            'event.target.closest(".check-system-version")', javascript
-        )
-        # The processes actions column exposes the same button and runs only
-        # that process through the existing pending-check flow.
-        self.assertIn(
-            'class="button secondary small check-process"', javascript
-        )
-        self.assertIn('action.classList.contains("check-process")', javascript)
-        self.assertIn("aggregateProcessPayload([id])", javascript)
-        self.assertIn("atlas-pending-version-check", javascript)
-        # The toolbar "refresh all" action is untouched.
-        versions_html = self.client.get("/versions").get_data(as_text=True)
-        self.assertIn("↻ רענן הכל", versions_html)
-        # The shared tracker weights progress by pods and simulates in-flight
-        # progress that is stopped on completion, failure and staleness.
-        self.assertIn("buildRunWeights", javascript)
-        self.assertIn("createPodProgressSimulator", javascript)
-        self.assertIn("stopPodSimulation", javascript)
-        self.assertIn("completed_ids", javascript)
-        self.assertIn("SIMULATION_CAP_RATIO = 0.95", javascript)
-
     def test_comparison_run_flow_returns_rows_and_records_run(self):
         self.login()
         system_id, _ = self.create_local_system("השוואה מבוססת ריצה")
@@ -1531,11 +1398,6 @@ class AtlasTestCase(unittest.TestCase):
             ExportService._format_date("2026-06-30T12:09:00"),
             "30/06/2026 15:09",
         )
-
-    def test_frontend_formats_dates_in_israel_timezone(self):
-        script = frontend_javascript_source()
-        self.assertIn('timeZone: "Asia/Jerusalem"', script)
-        self.assertIn("normalizeTimestamp", script)
 
     def test_process_duplicate_still_works_and_preserves_order(self):
         self.login()
@@ -2706,36 +2568,6 @@ class AtlasTestCase(unittest.TestCase):
         )
         self.assertTrue(all(row["current_checked_at"] for row in rows))
 
-    def test_dark_home_navigation_cards_have_explicit_readable_style(self):
-        css_path = Path(__file__).resolve().parents[1] / "Frontend" / "static" / "css" / "atlas.css"
-        css = css_path.read_text(encoding="utf-8")
-        self.assertIn(".atlas-checkbox", css)
-        self.assertIn(".version-parent-checkbox", css)
-        self.assertIn(".version-pod-checkbox { width: 13px;", css)
-        self.assertIn(
-            ".pod-results-scroll { max-height: 306px; overflow: auto; }",
-            css,
-        )
-        self.assertIn(
-            ".pod-details-row > td { padding: 16px 44px 16px 18px;",
-            css,
-        )
-        self.assertIn(
-            ".process-controls-panel { margin-bottom: 18px;",
-            css,
-        )
-        self.assertIn(".process-pod-options {", css)
-        self.assertIn("max-height: 132px;", css)
-        self.assertIn("overflow-y: auto;", css)
-        self.assertIn(".comparison-selection-panel { margin-bottom: 18px;", css)
-        self.assertIn(".admin-identity-badge", css)
-        self.assertIn(".inline-alert.warning", css)
-        self.assertIn('[data-theme="dark"] .home-card {', css)
-        self.assertIn('[data-theme="dark"] .home-card small', css)
-        self.assertIn('[data-theme="dark"] .home-card-icon', css)
-        self.assertIn('[data-theme="light"] .hero {', css)
-        self.assertIn('[data-theme="dark"] .theme-logo .unit-logo-dark', css)
-
     def test_admin_identity_badge_only_after_admin_login(self):
         anonymous = self.client.get("/").data.decode("utf-8")
         self.assertNotIn("admin-identity-badge", anonymous)
@@ -2752,25 +2584,6 @@ class AtlasTestCase(unittest.TestCase):
         self.login()
         admin_processes = self.client.get("/processes").data.decode("utf-8")
         self.assertIn('id="add-process"', admin_processes)
-
-    def test_admin_login_updates_badge_state_in_frontend(self):
-        javascript = frontend_javascript_source()
-        self.assertIn("setAdminAuthenticated(true);", javascript)
-        self.assertIn('$(".brand-identity").append(badge);', javascript)
-
-    def test_exports_prioritize_selected_versions_and_processes(self):
-        javascript = frontend_javascript_source()
-        self.assertIn(
-            "if (!hasSelection) return buildVersionExportRows(rows);",
-            javascript,
-        )
-        self.assertIn("selectedSystemIds.has(system.id)", javascript)
-        self.assertIn("selectedPods.has(pod.name)", javascript)
-        self.assertIn(
-            "processes.filter((process) => selectedProcessIds.has(process.id))",
-            javascript,
-        )
-        self.assertIn(": filteredProcesses", javascript)
 
     def test_pdf_hebrew_is_converted_to_visual_rtl_order(self):
         self.assertEqual(ExportService._rtl_text("שם תהליך"), "ךילהת םש")

@@ -12,7 +12,9 @@ export const api = async (url, options = {}) => {
     throw error;
   }
   if (response.status === 204) return null;
-  return response.json();
+  // A successful response with an empty or non-JSON body must not surface a
+  // raw SyntaxError to the caller's toast.
+  return response.json().catch(() => null);
 };
 
 export const downloadExport = async (url, rows, filename) => {
