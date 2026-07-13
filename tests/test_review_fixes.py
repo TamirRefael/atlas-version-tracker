@@ -11,6 +11,7 @@ from unittest.mock import patch
 from sqlalchemy import text
 
 from Backend import database
+from Backend.database import get_session
 from Backend.services.check_run_coordinator import CheckRunCoordinator
 from Backend.services.concurrency_limiter import ConcurrencyLimiter
 from Backend.services.export_service import ExportService
@@ -418,6 +419,52 @@ class MigrationRunnerTestCase(AtlasTestCase):
         # must not raise even though every migration is already marked
         # applied and the schema already matches.
         database.apply_migrations(fresh_database=False)
+
+    def test_semicolon_inside_a_comment_does_not_split_a_statement_in_two(self):
+        # Regression: splitting on ";" before stripping comment lines cut a
+        # statement in half when a comment's prose contained a semicolon
+        # (e.g. "retired; the column is unused"), producing invalid SQL like
+        # "the column is unused.\nALTER TABLE systems DROP COLUMN x".
+        sql = (
+            "-- retired; the column is unused.\n"
+            "-- second note; also has one.\n"
+            "ALTER TABLE systems DROP COLUMN example_column;\n"
+        )
+        statements = database._split_sql_statements(sql)
+        self.assertEqual(
+            statements, ["ALTER TABLE systems DROP COLUMN example_column"]
+        )
+
+    def test_drop_column_migration_applies_to_a_pre_existing_database(self):
+        # End-to-end: a database that predates this migration (still has
+        # the script_path column, schema_migrations not yet recording it)
+        # must migrate cleanly on the next app start, preserving its rows.
+        self.login()
+        system_id, _ = self.create_local_system("מערכת לפני המיגרציה")
+
+        with self.app.app_context():
+            db = get_session()
+            db.execute(text(
+                "ALTER TABLE systems ADD COLUMN script_path VARCHAR(500)"
+            ))
+            db.execute(text(
+                "DELETE FROM schema_migrations "
+                "WHERE filename = '20260712_drop_script_path.sql'"
+            ))
+            db.commit()
+
+            database.apply_migrations(fresh_database=False)
+
+        with database.engine.connect() as connection:
+            columns = {
+                row[1] for row in connection.execute(
+                    text("PRAGMA table_info(systems)")
+                )
+            }
+        self.assertNotIn("script_path", columns)
+        # The pre-existing row must survive the column drop.
+        survived = self.client.get("/api/systems").get_json()
+        self.assertIn(system_id, [system["id"] for system in survived])
 
 
 if __name__ == "__main__":

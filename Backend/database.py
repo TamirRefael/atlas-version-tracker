@@ -221,19 +221,23 @@ def _mark_migration_applied(connection, filename: str) -> None:
 def _split_sql_statements(sql: str) -> list[str]:
     """Split a migration file into executable statements.
 
-    Good enough for the additive statements used here (no triggers or
-    string literals containing semicolons).
+    Comment lines are stripped first, then the remaining code is split on
+    ";". Splitting on ";" before removing comments would misfire on a
+    semicolon inside a comment's prose (e.g. "retired; the column is
+    unused") and cut a statement in half. Good enough for the additive
+    statements used here (no triggers or string literals containing
+    semicolons).
     """
-    statements = []
-    for chunk in sql.split(";"):
-        lines = [
-            line
-            for line in chunk.splitlines()
-            if line.strip() and not line.strip().startswith("--")
-        ]
-        if lines:
-            statements.append("\n".join(lines))
-    return statements
+    code_lines = [
+        line for line in sql.splitlines()
+        if line.strip() and not line.strip().startswith("--")
+    ]
+    code = "\n".join(code_lines)
+    return [
+        statement.strip()
+        for statement in code.split(";")
+        if statement.strip()
+    ]
 
 
 def get_session():
