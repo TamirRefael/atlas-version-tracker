@@ -75,6 +75,11 @@ class ExportService:
             cell.alignment = Alignment(horizontal="center")
         for row in cls._export_rows(rows, export_type):
             sheet.append(values(row))
+            for cell in sheet[sheet.max_row]:
+                # openpyxl stores "=..." strings as live formulas; exported
+                # values come from remote systems and must stay plain text.
+                if isinstance(cell.value, str) and cell.value.startswith("="):
+                    cell.data_type = "s"
         for column in sheet.columns:
             content_width = max(len(str(cell.value or "")) for cell in column)
             sheet.column_dimensions[column[0].column_letter].width = min(
@@ -169,9 +174,24 @@ class ExportService:
         writer = csv.writer(_Utf8TextWriter(output))
         writer.writerow(headers)
         for row in cls._export_rows(rows, export_type):
-            writer.writerow(values(row))
+            writer.writerow([
+                cls._csv_safe(value) for value in values(row)
+            ])
         output.seek(0)
         return output
+
+    @staticmethod
+    def _csv_safe(value: str) -> str:
+        """Neutralize spreadsheet formula injection in CSV cells.
+
+        Excel evaluates cells starting with = + - @ when opening a CSV, so
+        such values (which originate from remote system output) get the
+        standard apostrophe prefix. A lone "-" placeholder stays as-is.
+        """
+        text = str(value)
+        if text and text != "-" and text[0] in "=+-@\t\r":
+            return "'" + text
+        return text
 
     @staticmethod
     def _schema(export_type: str):
@@ -198,6 +218,11 @@ class ExportService:
                 expanded.append(row)
                 continue
             pods = row.get("visible_pod_results") or row.get("pod_results") or []
+            if not pods:
+                # A never-checked or persistently failing OpenShift system
+                # must still appear in the export instead of vanishing.
+                expanded.append({**row, "pod_name": ""})
+                continue
             for pod in pods:
                 expanded.append({
                     "system_name": row.get("system_name"),
