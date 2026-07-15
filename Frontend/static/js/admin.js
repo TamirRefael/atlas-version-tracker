@@ -32,23 +32,32 @@ export const initAdmin = async () => {
       <td>${item.is_active ? '<span class="badge success">פעיל</span>' : '<span class="badge neutral">לא פעיל</span>'}</td>
       <td><div class="row-actions">${item.connection_type === "MANUAL_VERSION" ? `<button class="icon-action edit-manual-version" data-id="${escapeHtml(item.id)}" title="עדכון גרסה ידנית" aria-label="עדכון גרסה ידנית ל${escapeHtml(item.system_name)}">V</button>` : ""}<button class="icon-action edit-system" data-id="${escapeHtml(item.id)}" title="עריכה" aria-label="עריכת ${escapeHtml(item.system_name)}">✎</button><button class="icon-action danger delete-system" data-id="${escapeHtml(item.id)}" title="מחיקה" aria-label="מחיקת ${escapeHtml(item.system_name)}">🗑</button></div></td>
     </tr>`);
-  const setPasswordVisibility = (toggle, passwordInput, showPassword) => {
-    passwordInput.type = showPassword ? "text" : "password";
-    const label = showPassword ? "הסתר סיסמה" : "הצג סיסמה";
-    toggle.classList.toggle("is-visible", showPassword);
+  const setPasswordVisibility = (toggle, passwordInput, show, noun) => {
+    passwordInput.type = show ? "text" : "password";
+    const label = show ? `הסתר ${noun}` : `הצג ${noun}`;
+    toggle.classList.toggle("is-visible", show);
     toggle.setAttribute("aria-label", label);
     toggle.setAttribute("title", label);
-    toggle.setAttribute("aria-pressed", String(showPassword));
+    toggle.setAttribute("aria-pressed", String(show));
   };
-  const initPasswordToggle = (toggle, passwordInput) => {
-    toggle.addEventListener("click", () => setPasswordVisibility(toggle, passwordInput, passwordInput.type === "password"));
-    return () => setPasswordVisibility(toggle, passwordInput, false);
+  const initPasswordToggle = (toggle, passwordInput, noun = "סיסמה") => {
+    toggle.addEventListener("click", () => setPasswordVisibility(toggle, passwordInput, passwordInput.type === "password", noun));
+    return () => setPasswordVisibility(toggle, passwordInput, false, noun);
   };
   initPasswordToggle($("#toggle-admin-password"), $("#admin-password"));
   const resetSystemPasswordToggle = initPasswordToggle($("#toggle-system-password"), $("#system-password"));
+  const resetTokenToggle = initPasswordToggle($("#toggle-token"), $("#system-token"), "טוקן");
   const filter = () => {
     const query = $("#admin-search").value.trim().toLowerCase();
-    const filtered = systems.filter((item) => `${item.system_name} ${item.subsystem_name} ${item.connection_type} ${item.host}`.toLowerCase().includes(query));
+    const filtered = systems
+      .filter((item) => `${item.system_name} ${item.subsystem_name} ${item.connection_type} ${item.host}`.toLowerCase().includes(query))
+      // Derived keys let the sortable "כתובת / URL" and "פקודה / נתיב"
+      // columns sort by the same value their cells render.
+      .map((item) => ({
+        ...item,
+        address: item.host || item.url || "",
+        detail: item.manual_version || item.command || item.local_path || "",
+      }));
     table.setRows(filtered);
     $("#admin-count").textContent = `${filtered.length} מערכות`;
   };
@@ -75,6 +84,7 @@ export const initAdmin = async () => {
   const openForm = (system = null) => {
     form.reset();
     resetSystemPasswordToggle();
+    resetTokenToggle();
     $("#system-id").value = system?.id || "";
     $("#system-dialog-title").textContent = system ? "עריכת מערכת" : "הוספת מערכת";
     if (system) {

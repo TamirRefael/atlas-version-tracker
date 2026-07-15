@@ -255,7 +255,11 @@ class ComparisonImportsTestCase(AtlasTestCase):
             self.assertEqual(len(runs), runs_before + 1)
             run = runs[-1]
             self.assertEqual(run.notes, "Version comparison import")
-            self.assertEqual(run.status, "success")
+            # SystemB_1 still has a previously-failed pod (orders-scheduler-91ab)
+            # that this scoped import did not re-check, so the overall status
+            # must stay "partial" rather than flipping to "success" just because
+            # the one re-checked pod passed.
+            self.assertEqual(run.status, "partial")
             history = list(db.scalars(
                 select(VersionHistory).where(
                     VersionHistory.execution_id == run.id

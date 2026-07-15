@@ -23,6 +23,21 @@ export const formatDate = (value) => {
   }).format(date);
 };
 
+// The Israel-local calendar date ("YYYY-MM-DD") of a timestamp, for comparing
+// against <input type="date"> values. Returns "" when the value is unparsable.
+export const israelDateISO = (value) => {
+  if (!value) return "";
+  const date = new Date(normalizeTimestamp(value));
+  if (Number.isNaN(date.getTime())) return "";
+  // en-CA renders as YYYY-MM-DD, which sorts and compares lexicographically.
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jerusalem",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+};
+
 export const isOpenShiftSystem = (item) =>
   item.connection_type === "OPENSHIFT_PODS";
 

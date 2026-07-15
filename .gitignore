@@ -15,3 +15,7 @@ wheelhouse/
 *.xlsx
 *.pdf
 .claude/
+
+# Deployment artifact generated for delivery (source lives in the repo itself;
+# contains a large pre-built image tar). Ship it separately, never commit it.
+ATLAS_TRANSFER_READY/

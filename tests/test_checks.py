@@ -6,7 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from Backend.services.openshift_service import OpenShiftService
-from tools.seed_demo_data import seed_demo_data
+from Backend.services.result import CheckResult
+from tools.seed_demo_data import load_demo_pod_results, seed_demo_data
 
 from tests.base import AtlasTestCase
 
@@ -537,6 +538,109 @@ class ChecksTestCase(AtlasTestCase):
         self.assertEqual(history[0]["connection_type"], "LOCAL_FOLDER_VERSION")
         self.assertEqual(history[0]["execution_id"], result["execution_id"])
 
+
+    @patch.object(OpenShiftService, "check")
+    def test_pod_scoped_check_of_healthy_pods_keeps_system_partial(
+        self,
+        openshift_check,
+    ):
+        # SystemB_1 ships with a previously-failed pod (orders-scheduler-91ab).
+        # Re-checking only the healthy pods must not flip the overall system
+        # status to "success" — it has to stay "partial".
+        demo_pods = load_demo_pod_results()
+
+        def fresh_pod_result(config):
+            pods = demo_pods[config.system_name]
+            selected = set(config.selected_pods or [])
+            if selected:
+                pods = [pod for pod in pods if pod["name"] in selected]
+            return CheckResult(
+                "success",
+                pod_results=[dict(pod) for pod in pods],
+                message="ok",
+            )
+
+        openshift_check.side_effect = fresh_pod_result
+        seed_demo_data(self.app)
+        self.login()
+        systems = self.client.get("/api/systems").get_json()
+        system_b1 = next(
+            system for system in systems
+            if system["system_name"] == "SystemB_1"
+        )
+        healthy = [
+            pod["name"] for pod in system_b1["pod_results"]
+            if pod["status"] == "success"
+        ]
+        failed = [
+            pod["name"] for pod in system_b1["pod_results"]
+            if pod["status"] == "failed"
+        ]
+        # The scenario needs both healthy and previously-failed pods present.
+        self.assertTrue(healthy)
+        self.assertTrue(failed)
+
+        started = self.client.post(
+            "/api/checks/runs",
+            json={
+                "system_ids": [system_b1["id"]],
+                "pod_selections": {str(system_b1["id"]): healthy},
+            },
+        ).get_json()
+        run_id = started["run_id"]
+        response = self.client.post(
+            f"/api/checks/runs/{run_id}/systems/{system_b1['id']}", json={}
+        ).get_json()
+        # The per-system result the versions page renders must be "partial".
+        self.assertEqual(response["result"]["status"], "partial")
+
+        reloaded = self.client.get("/api/systems").get_json()
+        system_after = next(
+            system for system in reloaded if system["id"] == system_b1["id"]
+        )
+        self.assertEqual(system_after["last_status"], "partial")
+
+    @patch.object(OpenShiftService, "check")
+    def test_pod_scoped_check_of_all_pods_success_marks_system_success(
+        self,
+        openshift_check,
+    ):
+        # When every pod passes, the system is "success" — the partial guard
+        # must not permanently pin a healthy system to "partial".
+        demo_pods = load_demo_pod_results()
+
+        def all_success(config):
+            pods = demo_pods[config.system_name]
+            selected = set(config.selected_pods or [])
+            if selected:
+                pods = [pod for pod in pods if pod["name"] in selected]
+            return CheckResult(
+                "success",
+                pod_results=[{**dict(pod), "status": "success", "version": "9.9.9"} for pod in pods],
+                message="ok",
+            )
+
+        openshift_check.side_effect = all_success
+        seed_demo_data(self.app)
+        self.login()
+        systems = self.client.get("/api/systems").get_json()
+        system_b1 = next(
+            system for system in systems
+            if system["system_name"] == "SystemB_1"
+        )
+        all_names = [pod["name"] for pod in system_b1["pod_results"]]
+        started = self.client.post(
+            "/api/checks/runs",
+            json={
+                "system_ids": [system_b1["id"]],
+                "pod_selections": {str(system_b1["id"]): all_names},
+            },
+        ).get_json()
+        run_id = started["run_id"]
+        response = self.client.post(
+            f"/api/checks/runs/{run_id}/systems/{system_b1['id']}", json={}
+        ).get_json()
+        self.assertEqual(response["result"]["status"], "success")
 
     def test_check_timestamps_are_utc_iso_and_reload_consistent(self):
         self.login()

@@ -225,6 +225,13 @@ class VersionService:
                     )
                     for pod in result.pod_results
                 ]
+                # The overall system status must reflect *all* the system's
+                # pods, not only the (possibly pod-scoped) subset checked now.
+                # A run that re-checked only healthy pods must not flip a
+                # system whose other pods failed earlier back to "success".
+                result.status = self._aggregate_pod_status(
+                    pod.get("status") for pod in stored_by_name.values()
+                )
         history = HistoryService.record(
             self.session,
             system,
@@ -289,6 +296,25 @@ class VersionService:
             total,
         )
         return run
+
+    @staticmethod
+    def _aggregate_pod_status(statuses) -> str:
+        """Overall OpenShift status from the full set of stored pod states.
+
+        Mirrors OpenShiftService's per-check aggregation but is applied to
+        every pod of the system: all success -> success, all failed -> failed,
+        anything mixed (a healthy pod alongside a previously-failed one) ->
+        partial.
+        """
+        values = [str(status or "not_checked") for status in statuses]
+        if not values:
+            return "failed"
+        failed = {"failed", "error"}
+        if all(value == "success" for value in values):
+            return "success"
+        if all(value in failed for value in values):
+            return "failed"
+        return "partial"
 
     @staticmethod
     def _result_payload(

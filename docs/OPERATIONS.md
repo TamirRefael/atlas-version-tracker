@@ -41,6 +41,41 @@ ATLAS_HOST=0.0.0.0
 5. הפעילו: `start_atlas.bat`. השרת רץ עם waitress (שרת ייצור) ומאזין
    בכתובת שהוגדרה. בדקו מתחנה אחרת: `http://<כתובת-השרת>:5000`.
 
+### 1.1 הרצה עם Docker Compose (אופציונלי)
+
+הרצה בקונטיינר היא חלופה להתקנת ה-venv. הפקודות והסבר מלא נמצאים ב-README
+בסעיף "Docker Compose". בקצרה:
+
+```bash
+docker compose up --build -d     # בנייה והרצה ברקע
+docker compose logs -f           # מעקב אחר לוגים
+docker compose down              # עצירה (ה-volume נשמר)
+```
+
+- **מסד הנתונים:** בפיתוח מקומי (ללא Docker) המסד הוא `instance/app.db`. בתוך
+  Docker משתנה הסביבה `ATLAS_DATABASE_PATH=/data/app.db` (מוגדר ב-`compose.yml`)
+  מפנה את המסד ל-volume מתמיד המחובר ל-`/data`, כך שהנתונים נשמרים בין הפעלות.
+- **סודות:** מוזרמים כמשתני סביבה (`ATLAS_SECRET_KEY`, `ATLAS_ADMIN_PASSWORD`,
+  `ATLAS_ENCRYPTION_KEY`) — לא כקובץ בתוך האימג'.
+- **אחריות DevOps:** יצירת האחסון המתמיד האמיתי בסביבת הפריסה וחיבורו ל-`/data`.
+
+> **מגבלה ברשת סגורה:** בניית האימג' (`--build`) מורידה את בסיס `python:3.12-slim`
+> מ-Docker Hub, חבילות apt (fonts-dejavu-core) ו-חבילות pip מ-PyPI — כולם דורשים
+> גישה לאינטרנט. ברשת מבודדת יש לבנות את האימג' במחשב מחובר ולהעבירו עם
+> `docker save` / `docker load`, או להשתמש ב-registry/mirror פנימי. שלב זה באחריות
+> DevOps ואינו חלק מקוד היישום.
+
+**אימג' מוכן לרשת מבודדת:** חבילת המסירה כוללת אימג' בנוי מראש, `atlas_image.tar.gz`,
+כדי שלא יידרש אינטרנט ביעד. במקום `--build`:
+
+```bash
+docker load -i atlas_image.tar.gz   # טוען את atlas:1.0.0 מהקובץ המצורף
+docker compose up --no-build -d      # מריץ את האימג' הטעון ללא בנייה
+docker compose down                  # עצירה (ה-volume נשמר)
+```
+
+`compose.yml` מגדיר `image: atlas:1.0.0`, כך ש-`--no-build` משתמש באימג' הטעון ישירות.
+
 ---
 
 ## 2. הוספת מערכות — לפי סוג חיבור

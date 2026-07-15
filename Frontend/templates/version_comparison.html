@@ -44,7 +44,7 @@
   <div class="panel-toolbar">
     <div class="availability"><span class="availability-dot"></span><span id="comparison-systems-count">טוען מערכות…</span></div>
   </div>
-  <div class="table-wrap">
+  <div class="table-wrap table-scroll">
     <table id="comparison-systems-table">
       <thead><tr>
         <th>בחר</th>
@@ -61,12 +61,12 @@
   <div class="panel-toolbar">
     <div class="availability"><span class="availability-dot"></span><span id="comparison-processes-count">טוען תהליכים…</span></div>
   </div>
-  <div class="table-wrap">
+  <div class="table-wrap table-scroll">
     <table id="comparison-processes-table">
       <thead><tr>
         <th><input id="comparison-select-visible-processes" class="atlas-checkbox" type="checkbox" aria-label="בחר את כל התהליכים המוצגים"></th>
         <th data-sort="process_name">שם תהליך</th>
-        <th>מערכות מקושרות</th>
+        <th data-sort="linked_system_labels">מערכות מקושרות</th>
       </tr></thead>
       <tbody></tbody>
     </table>
@@ -79,7 +79,7 @@
     <strong>תוצאות השוואה</strong>
     <span id="comparison-result-count">אין תוצאות</span>
   </div>
-  <div class="table-wrap">
+  <div class="table-wrap table-scroll">
     <div id="comparison-fallback-notice" class="inline-alert warning" hidden></div>
     <table id="comparison-results-table">
       <thead><tr>
@@ -92,7 +92,7 @@
         <th class="comparison-datetime-column" data-sort="historical_checked_at">זמן בדיקה היסטורי</th>
         <th class="comparison-date-column" data-sort="selected_date">תאריך נבחר</th>
         <th data-sort="change">שינוי</th>
-        <th class="comparison-details-column">פרטים</th>
+        <th class="comparison-details-column" data-sort="details">פרטים</th>
       </tr></thead>
       <tbody></tbody>
     </table>

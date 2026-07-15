@@ -1,0 +1,46 @@
+# Example Docker Compose file for ATLAS.
+#
+# This file is a LOCAL VALIDATION example and documentation for DevOps.
+# It is NOT a production deployment. The production environment, its real
+# persistent storage, secrets and network are provisioned by DevOps.
+#
+# What it does:
+#   - builds the image from the Dockerfile in this project
+#   - publishes the app on http://localhost:5000
+#   - mounts a persistent named volume at /data inside the container
+#   - tells ATLAS to keep its SQLite database at /data/app.db via
+#     ATLAS_DATABASE_PATH, so data survives container restarts/rebuilds
+#
+# Local development is unaffected: running the app on Windows without this
+# file (and without ATLAS_DATABASE_PATH) still uses instance/app.db.
+
+services:
+  atlas:
+    # Stable image name so the same file serves two flows:
+    #   online / connected:  docker compose up --build -d      (builds from source)
+    #   air-gapped:          docker load -i atlas_image.tar.gz  (load the pre-built image)
+    #                        docker compose up --no-build -d    (runs it without building)
+    image: atlas:1.0.0
+    build: .
+    ports:
+      - "5000:5000"
+    # Secrets and tuning come from a local .env file (copy .env.example first).
+    # Keep it optional so `docker compose up` works even before .env exists.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Persist the SQLite database on the mounted volume. The parent folder
+      # (/data) is created automatically by the application on startup.
+      ATLAS_DATABASE_PATH: /data/app.db
+      # Listen on all interfaces inside the container so the published port
+      # is reachable (the Dockerfile already sets this; repeated for clarity).
+      ATLAS_HOST: 0.0.0.0
+    volumes:
+      # Named volume managed by Docker — no folder is created inside the
+      # project tree. DevOps will replace this with the real storage backing
+      # (bind mount, network volume, CSI claim, ...) in the deployment env.
+      - atlas-data:/data
+
+volumes:
+  atlas-data:

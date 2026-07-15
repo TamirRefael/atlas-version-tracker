@@ -19,9 +19,9 @@
   </div>
   <section class="panel table-panel">
     <div class="panel-toolbar"><label class="search-inline">⌕ <input id="admin-search" type="search" placeholder="חיפוש מערכת"></label><span id="admin-count"></span></div>
-    <div class="table-wrap">
+    <div class="table-wrap table-scroll">
       <table id="admin-table">
-        <thead><tr><th>מערכת</th><th>תת מערכת / שרת</th><th>סוג התחברות</th><th>כתובת / URL</th><th>פקודה / נתיב</th><th>בדיקה אחרונה</th><th>סטטוס</th><th>פעולות</th></tr></thead>
+        <thead><tr><th data-sort="system_name">מערכת</th><th data-sort="subsystem_name">תת מערכת / שרת</th><th data-sort="connection_type">סוג התחברות</th><th data-sort="address">כתובת / URL</th><th data-sort="detail">פקודה / נתיב</th><th data-sort="last_checked_at">בדיקה אחרונה</th><th data-sort="is_active">סטטוס</th><th>פעולות</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -49,7 +49,7 @@
       <label class="field" data-connections="OPENSHIFT_PODS"><span>Namespace</span><input name="namespace" maxlength="120"></label>
       <label class="field" data-connections="SSH_COMMAND"><span>שם משתמש</span><input name="username" autocomplete="off" maxlength="120"></label>
       <div class="field" data-connections="SSH_COMMAND"><label for="system-password"><span>סיסמה</span></label><div class="password-input-wrap"><input id="system-password" name="password" type="password" autocomplete="new-password" placeholder="השאר ריק כדי לא לשנות"><button id="toggle-system-password" class="password-toggle" type="button" title="הצג סיסמה" aria-label="הצג סיסמה" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.8"/><path class="eye-slash" d="M4 4 20 20"/></svg></button></div></div>
-      <label class="field" data-connections="URL_VERSION OPENSHIFT_PODS"><span>Token</span><input name="token" type="password" autocomplete="off" placeholder="השאר ריק כדי לא לשנות"></label>
+      <div class="field" data-connections="URL_VERSION OPENSHIFT_PODS"><label for="system-token"><span>Token</span></label><div class="password-input-wrap"><input id="system-token" name="token" type="password" autocomplete="off" placeholder="השאר ריק כדי לא לשנות"><button id="toggle-token" class="password-toggle" type="button" title="הצג טוקן" aria-label="הצג טוקן" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.8"/><path class="eye-slash" d="M4 4 20 20"/></svg></button></div></div>
       <label class="field span-2" data-connections="SSH_COMMAND"><span>פקודה</span><input name="command"></label>
       <label class="field span-2" data-connections="OPENSHIFT_PODS"><span>Commands (one per line)</span><textarea name="command" class="openshift-command-textarea" rows="5" placeholder="One command per line&#10;&#10;cat /usr/src/app/package.json&#10;cat /pom.xml"></textarea></label>
       <label class="field" data-connections="SSH_COMMAND URL_VERSION OPENSHIFT_PODS"><span>סוג Parser</span><input name="parser_type" value="PLAIN" placeholder="PLAIN / JSON:version / REGEX:(...)"></label>

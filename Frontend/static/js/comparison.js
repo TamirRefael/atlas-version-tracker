@@ -99,13 +99,13 @@ export const initVersionComparison = async () => {
       tableHead: "<tr><th>בחר</th><th>שם Pod</th><th>סוג</th></tr>",
       tableBody: podRows,
     }) : ""}`;
-  }, 8, () => syncSystemSelection());
+  }, 20, () => syncSystemSelection());
   const processesTable = new ClientTable("#comparison-processes-table", (item) => `
     <tr>
       <td><input class="comparison-process-checkbox atlas-checkbox" type="checkbox" value="${escapeHtml(item.id)}" aria-label="בחר תהליך ${escapeHtml(item.process_name)}"></td>
       <td><strong>${escapeHtml(item.process_name)}</strong></td>
       <td><div class="tags">${(item.linked_system_labels || item.systems.map((system) => system.system_name)).slice(0, 6).map((label) => `<span class="tag">${escapeHtml(label)}</span>`).join("")}</div></td>
-    </tr>`, 8, () => syncProcessSelection());
+    </tr>`, 20, () => syncProcessSelection());
   const resultsTable = new ClientTable("#comparison-results-table", (item) => `
     <tr>
       <td><strong>${escapeHtml(item.system_name)}</strong></td>
@@ -118,7 +118,7 @@ export const initVersionComparison = async () => {
       <td class="comparison-date-column">${escapeHtml(item.selected_date || "")}</td>
       <td>${escapeHtml(comparisonChangeLabel(item.change))}</td>
       <td class="comparison-details-column">${escapeHtml(item.details || "")}</td>
-    </tr>`, 10);
+    </tr>`, 20);
   const updateFallbackNotice = () => {
     const notice = $("#comparison-fallback-notice");
     if (!notice) return;

@@ -303,7 +303,6 @@ export const initVersions = async () => {
     if (!ensureIdle()) return;
     checkInProgress = true;
     $("#run-checks").disabled = true;
-    $("#refresh-all").disabled = true;
     let started = null;
     try {
       const preview = await api("/api/checks/preview", {
@@ -372,7 +371,6 @@ export const initVersions = async () => {
       checkInProgress = false;
       if (!started) {
         $("#run-checks").disabled = false;
-        $("#refresh-all").disabled = false;
       }
     }
   };
@@ -386,7 +384,6 @@ export const initVersions = async () => {
         state.percent || 0
       );
       $("#run-checks").disabled = true;
-      $("#refresh-all").disabled = true;
     },
     onProgress: (completed, total, label, percent) =>
       setProgress(completed, total, label, percent),
@@ -394,7 +391,6 @@ export const initVersions = async () => {
     onFinish: () => {
       $("#check-progress").hidden = true;
       $("#run-checks").disabled = false;
-      $("#refresh-all").disabled = false;
     },
   });
 
@@ -466,21 +462,6 @@ export const initVersions = async () => {
   $("#run-checks").addEventListener("click", () => {
     const payload = currentScopePayload();
     if (!payload.system_ids.length) return toast("יש לבחור לפחות מערכת או Pod אחד", "error");
-    run(payload, { clearSelection: true }).catch((error) => toast(error.message, "error"));
-  });
-  $("#refresh-all").addEventListener("click", () => {
-    const payload = currentScopePayload();
-    if (!payload.system_ids.length) {
-      // Nothing selected: refresh the filtered process's systems, or all
-      // active systems when no process filter is chosen.
-      const process = processes.find((item) => item.id === selectedProcessId());
-      payload.system_ids = process
-        ? (process.system_ids || [])
-        : systems.filter((item) => item.is_active).map((item) => item.id);
-    }
-    if (!payload.system_ids.length) {
-      return toast("אין מערכות לרענון", "error");
-    }
     run(payload, { clearSelection: true }).catch((error) => toast(error.message, "error"));
   });
   $("#versions-table").addEventListener("change", (event) => {

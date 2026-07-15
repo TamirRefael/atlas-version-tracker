@@ -1,0 +1,49 @@
+# Virtual environments
+.venv/
+venv/
+
+# VCS / IDE / assistant folders
+.git/
+.gitignore
+.claude/
+.vscode/
+.idea/
+
+# Local secrets — the container must receive real env vars, not this file
+.env
+
+# Python artifacts (patterns need **/ to match nested paths, not just the root)
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+
+# Local runtime data — recreated inside the container on first start
+instance/
+
+# Locally generated exports (the runtime writes exports in-memory)
+Backend/exports/*
+!Backend/exports/.gitkeep
+
+# Tests, docs and offline-install artifacts not needed at runtime
+tests/
+docs/
+wheelhouse/
+README.md
+SANITIZATION_REVIEW.md
+
+# Windows-only launcher (replaced by the container CMD)
+start_atlas.bat
+
+# Logs, temp and generated files (**/ so nested files are excluded too)
+**/*.log
+**/*.log.*
+**/*.xlsx
+**/*.pdf
+**/*.tmp
+
+# Docker build files themselves
+Dockerfile
+.dockerignore
+
+# Handoff package (deployment artifact, never part of the image build context)
+ATLAS_TRANSFER_READY/

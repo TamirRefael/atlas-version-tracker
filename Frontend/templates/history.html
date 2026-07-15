@@ -6,6 +6,9 @@
   <div class="heading-actions">
     <button id="export-history-excel" class="button secondary">⇩ ייצוא Excel</button>
     <button id="export-history-pdf" class="button secondary">⇩ ייצוא PDF</button>
+    {% if session.get("admin") %}
+    <button id="delete-history" class="button danger">🗑 מחיקה</button>
+    {% endif %}
   </div>
 </div>
 <section class="panel filter-panel compact">
@@ -13,6 +16,8 @@
     <label class="field"><span>חיפוש</span><input id="history-search" type="search" placeholder="מערכת, תהליך או גרסה"></label>
     <label class="field"><span>סטטוס</span><select id="history-status"><option value="">כל הסטטוסים</option><option value="success">הצלחה</option><option value="sa">SA</option><option value="failed">נכשל</option></select></label>
     <label class="field"><span>שינוי</span><select id="history-change"><option value="">הכל</option><option value="true">השתנה</option><option value="false">ללא שינוי</option></select></label>
+    <label class="field"><span>מתאריך</span><input id="history-date-from" type="date"></label>
+    <label class="field"><span>עד תאריך</span><input id="history-date-to" type="date"></label>
   </div>
 </section>
 <section class="panel table-panel">
@@ -33,4 +38,27 @@
   </div>
   <div class="pagination" data-table="history-table"></div>
 </section>
+{% endblock %}
+{% block modals %}
+{% if session.get("admin") %}
+<dialog id="delete-history-dialog" class="modal">
+  <form id="delete-history-form">
+    <div class="modal-header">
+      <h2>מחיקת היסטוריה</h2>
+      <button type="button" class="modal-close" aria-label="סגירה">×</button>
+    </div>
+    <div id="delete-history-error" class="modal-error" role="alert" hidden></div>
+    <p class="modal-hint">בחרו טווח תאריכים למחיקה. ניתן לצמצם את המחיקה למערכת מסוימת בלבד. הפעולה אינה הפיכה.</p>
+    <div class="form-grid">
+      <label class="field"><span>מתאריך *</span><input id="delete-history-from" name="from_date" type="date" required></label>
+      <label class="field"><span>עד תאריך *</span><input id="delete-history-to" name="to_date" type="date" required></label>
+      <label class="field span-2"><span>מערכת (אופציונלי)</span><select id="delete-history-system"><option value="">כל המערכות</option></select></label>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="button secondary modal-close">ביטול</button>
+      <button class="button danger" type="submit">מחק היסטוריה</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
 {% endblock %}
